@@ -435,7 +435,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       prefix = "0";
     }
 
-    string numText = (string)val;
+    string numText = "" + val;
     if (val == 0) {
       numText = "0";
     } else if (val == 1) {
