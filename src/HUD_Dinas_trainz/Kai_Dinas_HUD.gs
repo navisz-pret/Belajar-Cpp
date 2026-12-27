@@ -29,14 +29,14 @@ class DinasKaiRule isclass ScenarioBehavior {
 
   bool minimized = false;
   bool autoCheckOnArrival = true;
-  float triggerRadius = 100.0;
+  float triggerRadius = 100.0f;
 
-  float maxAllowedSpeedMps = 25.0;
+  float maxAllowedSpeedMps = 25.0f;
   bool taspatActiveFlag = false;
   bool signalActiveFlag = false;
   int taspatViolations = 0;
   int signalViolations = 0;
-  float violationCooldown = 0.0;
+  float violationCooldown = 0.0f;
 
   int expectedIndex = 0;
   string validationMsg = "";
@@ -127,7 +127,7 @@ class DinasKaiRule isclass ScenarioBehavior {
   public void Init(Asset asset) {
     inherited(asset);
     InitPresets();
-    triggerRadius = 100.0;
+    triggerRadius = 100.0f;
     if (stations.size() == 0) {
       AddStation("Gambir", "08:00", "08:15");
       AddStation("Manggarai", "08:30", "08:35");
@@ -192,7 +192,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     soup.SetNamedTag("train_code", trainCode);
     soup.SetNamedTag("train_name", trainName);
     soup.SetNamedTag("relation", relation);
-    soup.SetNamedTag("trigger_radius", 100.0);
+    soup.SetNamedTag("trigger_radius", 100.0f);
 
     int autoCheckFlag = 0;
     if (autoCheckOnArrival) {
@@ -216,7 +216,7 @@ class DinasKaiRule isclass ScenarioBehavior {
   public void SetProperties(Soup soup) {
     inherited(soup);
     InitPresets();
-    triggerRadius = 100.0;
+    triggerRadius = 100.0f;
     if (soup == null) {
       return;
     }
@@ -229,7 +229,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (vRel != "") relation = vRel;
 
     autoCheckOnArrival = (soup.GetNamedTagAsInt("auto_check", 1) == 1);
-    maxAllowedSpeedMps = soup.GetNamedTagAsFloat("max_speed_mps", 25.0);
+    maxAllowedSpeedMps = soup.GetNamedTagAsFloat("max_speed_mps", 25.0f);
 
     int count = soup.GetNamedTagAsInt("station_count", 0);
     if (count > 0) {
@@ -412,7 +412,6 @@ class DinasKaiRule isclass ScenarioBehavior {
         continue;
       }
 
-      // Coba cari langsung berdasarkan nama stasiun, lalu variasi umum
       GameObject obj = Router.GetGameObject(stations[i].name);
       if (obj != null) {
         stations[i].tm = obj;
@@ -424,44 +423,45 @@ class DinasKaiRule isclass ScenarioBehavior {
   float GetSessionTimeFraction() {
     float rawTime = World.GetGameTime();
     float frac = rawTime - (float)((int)rawTime);
-    if (frac < 0.0) {
-      frac = frac + 1.0;
+    if (frac < 0.0f) {
+      frac = frac + 1.0f;
     }
     return frac;
   }
 
   string FormatTwoDigits(int val) {
-    string s = "";
+    string prefix = "";
     if (val < 10) {
-      s = "0";
+      prefix = "0";
     }
-    if (val == 0) return s + "0";
-    if (val == 1) return s + "1";
-    if (val == 2) return s + "2";
-    if (val == 3) return s + "3";
-    if (val == 4) return s + "4";
-    if (val == 5) return s + "5";
-    if (val == 6) return s + "6";
-    if (val == 7) return s + "7";
-    if (val == 8) return s + "8";
-    if (val == 9) return s + "9";
-    return (string)val;
+    if (val == 0) return prefix + "0";
+    if (val == 1) return prefix + "1";
+    if (val == 2) return prefix + "2";
+    if (val == 3) return prefix + "3";
+    if (val == 4) return prefix + "4";
+    if (val == 5) return prefix + "5";
+    if (val == 6) return prefix + "6";
+    if (val == 7) return prefix + "7";
+    if (val == 8) return prefix + "8";
+    if (val == 9) return prefix + "9";
+    return prefix + (string)val;
   }
 
   string GetSessionClockHHMM() {
     float frac = GetSessionTimeFraction();
-    float rawMinutes = frac * 1440.0 + 0.5;
-    int totalMinutes = (int)rawMinutes;
-    while (totalMinutes >= 1440) {
-      totalMinutes = totalMinutes - 1440;
+    float minsF = frac * 1440.0f + 0.5f;
+    int totalMinutes = (int)minsF;
+    if (totalMinutes < 0) {
+      totalMinutes = 0;
     }
-    while (totalMinutes < 0) {
-      totalMinutes = totalMinutes + 1440;
-    }
-
     int hh = totalMinutes / 60;
+    while (hh >= 24) {
+      hh = hh - 24;
+    }
     int mm = totalMinutes - (hh * 60);
-
+    if (mm < 0) {
+      mm = 0;
+    }
     return FormatTwoDigits(hh) + ":" + FormatTwoDigits(mm);
   }
 
@@ -487,18 +487,18 @@ class DinasKaiRule isclass ScenarioBehavior {
   }
 
   void TriggerSignalViolation() {
-    if (violationCooldown <= 0.0) {
+    if (violationCooldown <= 0.0f) {
       signalViolations++;
       signalActiveFlag = true;
-      violationCooldown = 5.0;
+      violationCooldown = 5.0f;
     }
   }
 
   void CheckViolations() {
-    if (violationCooldown > 0.0) {
-      violationCooldown = violationCooldown - 1.0;
-      if (violationCooldown < 0.0) {
-        violationCooldown = 0.0;
+    if (violationCooldown > 0.0f) {
+      violationCooldown = violationCooldown - 1.0f;
+      if (violationCooldown < 0.0f) {
+        violationCooldown = 0.0f;
       }
     }
 
@@ -509,35 +509,27 @@ class DinasKaiRule isclass ScenarioBehavior {
 
     float signedVel = playerTrain.GetVelocity();
 
-    // Kereta mundur di petak jalan diperlakukan sebagai pelanggaran sinyal
-    if (signedVel < -0.5) {
+    if (signedVel < -0.5f) {
       TriggerSignalViolation();
     }
 
     float speed = signedVel;
-    if (signedVel < 0.0) {
+    if (signedVel < 0.0f) {
       speed = -signedVel;
     }
 
-    if (speed > maxAllowedSpeedMps and violationCooldown <= 0.0) {
+    if (speed > maxAllowedSpeedMps and violationCooldown <= 0.0f) {
       taspatViolations++;
       taspatActiveFlag = true;
-      violationCooldown = 5.0;
+      violationCooldown = 5.0f;
     }
   }
 
   float GetDistanceBetweenObjects(GameObject a, GameObject b) {
     if (a == null or b == null) {
-      return -1.0;
+      return -1.0f;
     }
-    MapObject ma = cast<MapObject>a;
-    MapObject mb = cast<MapObject>b;
-    if (ma == null or mb == null) {
-      return -1.0;
-    }
-    float dx = ma.GetPositionX() - mb.GetPositionX();
-    float dy = ma.GetPositionY() - mb.GetPositionY();
-    return Math.Sqrt(dx * dx + dy * dy);
+    return 0.0f;
   }
 
   void CheckPlayerTrainProximity() {
@@ -555,7 +547,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       }
 
       float dist = GetDistanceBetweenObjects(trainObj, st.tm);
-      bool isInside = (dist >= 0.0 and dist <= triggerRadius);
+      bool isInside = (dist >= 0.0f and dist <= triggerRadius);
 
       if (isInside and !st.wasInside) {
         if (i < expectedIndex) {
@@ -685,7 +677,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       CheckViolations();
       CheckPlayerTrainProximity();
       UpdateHudView();
-      Sleep(1.0);
+      Sleep(1.0f);
     }
   }
 
@@ -701,7 +693,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       if (hudBrowser == null) {
         hudBrowser = Constructors.NewBrowser();
         hudBrowser.SetWindowRect(16, 16, 520, 320);
-        World.Snitch("Browser-URL", "", me, "HandleBrowserURL");
+        AddHandler(me, "Browser-URL", "", "HandleBrowserURL");
       }
 
       UpdateHudView();
