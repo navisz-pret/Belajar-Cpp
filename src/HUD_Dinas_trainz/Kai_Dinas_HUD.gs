@@ -434,17 +434,31 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (val < 10) {
       prefix = "0";
     }
-    if (val == 0) return prefix + "0";
-    if (val == 1) return prefix + "1";
-    if (val == 2) return prefix + "2";
-    if (val == 3) return prefix + "3";
-    if (val == 4) return prefix + "4";
-    if (val == 5) return prefix + "5";
-    if (val == 6) return prefix + "6";
-    if (val == 7) return prefix + "7";
-    if (val == 8) return prefix + "8";
-    if (val == 9) return prefix + "9";
-    return prefix + (string)val;
+
+    string numText = (string)val;
+    if (val == 0) {
+      numText = "0";
+    } else if (val == 1) {
+      numText = "1";
+    } else if (val == 2) {
+      numText = "2";
+    } else if (val == 3) {
+      numText = "3";
+    } else if (val == 4) {
+      numText = "4";
+    } else if (val == 5) {
+      numText = "5";
+    } else if (val == 6) {
+      numText = "6";
+    } else if (val == 7) {
+      numText = "7";
+    } else if (val == 8) {
+      numText = "8";
+    } else if (val == 9) {
+      numText = "9";
+    }
+
+    return prefix + numText;
   }
 
   string GetSessionClockHHMM() {
@@ -462,7 +476,10 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (mm < 0) {
       mm = 0;
     }
-    return FormatTwoDigits(hh) + ":" + FormatTwoDigits(mm);
+
+    string hStr = FormatTwoDigits(hh);
+    string mStr = FormatTwoDigits(mm);
+    return hStr + ":" + mStr;
   }
 
   void RecordStationArrival(int idx) {
