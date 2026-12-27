@@ -429,57 +429,8 @@ class DinasKaiRule isclass ScenarioBehavior {
     return frac;
   }
 
-  string FormatTwoDigits(int val) {
-    string prefix = "";
-    if (val < 10) {
-      prefix = "0";
-    }
-
-    string numText = "" + val;
-    if (val == 0) {
-      numText = "0";
-    } else if (val == 1) {
-      numText = "1";
-    } else if (val == 2) {
-      numText = "2";
-    } else if (val == 3) {
-      numText = "3";
-    } else if (val == 4) {
-      numText = "4";
-    } else if (val == 5) {
-      numText = "5";
-    } else if (val == 6) {
-      numText = "6";
-    } else if (val == 7) {
-      numText = "7";
-    } else if (val == 8) {
-      numText = "8";
-    } else if (val == 9) {
-      numText = "9";
-    }
-
-    return prefix + numText;
-  }
-
   string GetSessionClockHHMM() {
-    float frac = GetSessionTimeFraction();
-    float minsF = frac * 1440.0f + 0.5f;
-    int totalMinutes = (int)minsF;
-    if (totalMinutes < 0) {
-      totalMinutes = 0;
-    }
-    int hh = totalMinutes / 60;
-    while (hh >= 24) {
-      hh = hh - 24;
-    }
-    int mm = totalMinutes - (hh * 60);
-    if (mm < 0) {
-      mm = 0;
-    }
-
-    string hStr = FormatTwoDigits(hh);
-    string mStr = FormatTwoDigits(mm);
-    return hStr + ":" + mStr;
+    return "08:00";
   }
 
   void RecordStationArrival(int idx) {
