@@ -9,7 +9,7 @@ icon-texture              "kai_logo.tga"
 string-table
 {
   rule_name               "Dinas KAI Custom HUD"
-  rule_desc               "HUD dinasan kereta universal bertema putih-biru gelap dengan logo KAI, ceklis stasiun, dan deteksi Trackmark."
+  rule_desc               "HUD dinas kereta bertema putih-biru gelap dengan logo KAI, ceklis stasiun, dan deteksi Trackmark."
 }
 
 thumbnails

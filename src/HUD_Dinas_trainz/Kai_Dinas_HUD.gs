@@ -1,70 +1,114 @@
 // =====================================================================
 // Dinas_kai.gs - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
 // Fitur:
-// 1. Edit Session: Kode KA, Nama KA, Relasi, Tambah/Hapus Stasiun
+// 1. Edit Session: Kode KA, Nama KA, Relasi, Jadwal Stasiun, Tambah/Hapus
 // 2. Validasi wajib nama stasiun (tidak boleh kosong)
 // 3. Simpan & muat data sesi via Soup (Save/Load Session)
-// 4. Pencocokan nama stasiun ke Trackmark di rute & ceklis waktu aktual
-// 5. HUD Browser HTML: header/footer biru gelap (#102542), logo KAI, body putih
+// 4. Pencocokan nama stasiun ke Trackmark (abaikan huruf besar/kecil & spasi/_/-)
+// 5. Mengikuti jam session (World.GetGameTime) & HUD HTML putih-biru gelap
 // =====================================================================
 
 include "ScenarioBehavior.gs"
 include "World.gs"
 include "Trackmark.gs"
 include "Train.gs"
+include "Signal.gs"
 include "Browser.gs"
 include "Soup.gs"
 
-// Mirip struct pada C++ untuk menyimpan data tiap stasiun
 class StationItem {
   public string name = "";
-  public string sched = "00:00";
-  public string actual = "--:--";
+  public string schedArrival = "00:00";
+  public string schedDeparture = "00:00";
+  public string actualArrival = "--:--";
+  public string actualDeparture = "--:--";
   public bool checked = false;
   public bool tmFound = false;
   public Trackmark tm = null;
 };
 
 class DinasKaiRule isclass ScenarioBehavior {
-  // Informasi dinasan kereta (berlaku umum untuk semua KA)
-  string trainCode = "000";
+  string trainCode = "KA 123";
   string trainName = "Dinas KA";
-  string relation = "Stasiun Asal - Stasiun Tujuan";
+  string relation = "Gambir - Manggarai";
 
-  // Pengaturan tampilan & deteksi Trackmark
   bool minimized = false;
   bool autoCheckOnArrival = false;
-  float triggerRadius = 150.0; // meter
+  float triggerRadius = 150.0;
 
-  // Pesan validasi saat Edit Session
+  float maxAllowedSpeedMps = 25.0;
+  bool taspatActiveFlag = false;
+  bool signalActiveFlag = false;
+  int taspatViolations = 0;
+  int signalViolations = 0;
+  float violationCooldown = 0.0;
+
   string validationMsg = "";
-
-  // Array dinamis daftar stasiun (mirip std::vector<StationItem>)
   StationItem[] stations = new StationItem[0];
 
-  // State runtime saat Mode Drive
   Browser hudBrowser = null;
   bool isDriving = false;
 
-  // -------------------------------------------------------------------
-  // Inisialisasi awal rule
-  // -------------------------------------------------------------------
+  string[] codePresets = new string[4];
+  string[] namePresets = new string[4];
+  string[] relationPresets = new string[4];
+  string[] timePresets = new string[8];
+
+  void InitPresets() {
+    codePresets[0] = "KA 123";
+    codePresets[1] = "KA 1";
+    codePresets[2] = "KA 70";
+    codePresets[3] = "KA 121";
+
+    namePresets[0] = "Dinas KA";
+    namePresets[1] = "Argo Bromo Anggrek";
+    namePresets[2] = "Sembrani";
+    namePresets[3] = "Malabar";
+
+    relationPresets[0] = "Gambir - Manggarai";
+    relationPresets[1] = "Gambir - Surabaya Pasarturi";
+    relationPresets[2] = "Bandung - Malang";
+    relationPresets[3] = "Jakarta Kota - Bogor";
+
+    timePresets[0] = "06:00";
+    timePresets[1] = "07:30";
+    timePresets[2] = "08:00";
+    timePresets[3] = "08:15";
+    timePresets[4] = "08:30";
+    timePresets[5] = "09:45";
+    timePresets[6] = "11:00";
+    timePresets[7] = "12:30";
+  }
+
+  string CyclePreset(string currentVal, string[] list) {
+    if (list.size() == 0) {
+      return currentVal;
+    }
+    int i;
+    for (i = 0; i < list.size(); i++) {
+      if (list[i] == currentVal) {
+        return list[(i + 1) % list.size()];
+      }
+    }
+    return list[0];
+  }
+
   public void Init(Asset asset) {
     inherited(asset);
+    InitPresets();
     if (stations.size() == 0) {
-      AddStation("Stasiun_Awal", "08:00");
-      AddStation("Stasiun_Tujuan", "10:00");
+      AddStation("Gambir", "08:00", "08:15");
+      AddStation("Manggarai", "08:30", "08:35");
     }
   }
 
-  // -------------------------------------------------------------------
-  // Operasi array stasiun: Tambah, Hapus, dan Validasi Wajib Bernama
-  // -------------------------------------------------------------------
-  void AddStation(string stName, string stSched) {
+  void AddStation(string stName, string stArr, string stDep) {
     StationItem item = new StationItem();
     item.name = stName;
-    item.sched = stSched;
-    item.actual = "--:--";
+    item.schedArrival = (stArr == "") ? "00:00" : stArr;
+    item.schedDeparture = (stDep == "") ? "00:00" : stDep;
+    item.actualArrival = "--:--";
+    item.actualDeparture = "--:--";
     item.checked = false;
     item.tmFound = false;
     item.tm = null;
@@ -72,7 +116,6 @@ class DinasKaiRule isclass ScenarioBehavior {
   }
 
   void RemoveStationAt(int index) {
-    // Sisakan minimal 1 stasiun agar tabel tidak kosong
     if (stations.size() <= 1) {
       validationMsg = "Minimal harus ada 1 stasiun.";
       return;
@@ -104,9 +147,21 @@ class DinasKaiRule isclass ScenarioBehavior {
     return false;
   }
 
-  // -------------------------------------------------------------------
-  // Simpan & Muat Data Sesi ke Soup (saat Save Session / Load Session)
-  // -------------------------------------------------------------------
+  void RefreshValidation() {
+    if (HasEmptyStationName()) {
+      validationMsg = "Nama stasiun wajib diisi sebelum memakai sesi!";
+    } else {
+      validationMsg = "";
+    }
+  }
+
+  string GetSessionStatusText() {
+    if (taspatViolations > 0 or signalViolations > 0) {
+      return "Pelanggaran";
+    }
+    return "Aman";
+  }
+
   public Soup GetProperties(void) {
     Soup soup = inherited();
     soup.SetNamedTag("train_code", trainCode);
@@ -114,19 +169,22 @@ class DinasKaiRule isclass ScenarioBehavior {
     soup.SetNamedTag("relation", relation);
     soup.SetNamedTag("trigger_radius", triggerRadius);
     soup.SetNamedTag("auto_check", autoCheckOnArrival ? 1 : 0);
+    soup.SetNamedTag("max_speed_mps", maxAllowedSpeedMps);
     soup.SetNamedTag("station_count", stations.size());
 
     int i;
     for (i = 0; i < stations.size(); i++) {
       string idx = (string)i;
       soup.SetNamedTag("st_name_" + idx, stations[i].name);
-      soup.SetNamedTag("st_sched_" + idx, stations[i].sched);
+      soup.SetNamedTag("st_arr_" + idx, stations[i].schedArrival);
+      soup.SetNamedTag("st_dep_" + idx, stations[i].schedDeparture);
     }
     return soup;
   }
 
   public void SetProperties(Soup soup) {
     inherited(soup);
+    InitPresets();
     if (soup == null) {
       return;
     }
@@ -140,6 +198,7 @@ class DinasKaiRule isclass ScenarioBehavior {
 
     triggerRadius = soup.GetNamedTagAsFloat("trigger_radius", 150.0);
     autoCheckOnArrival = (soup.GetNamedTagAsInt("auto_check", 0) == 1);
+    maxAllowedSpeedMps = soup.GetNamedTagAsFloat("max_speed_mps", 25.0);
 
     int count = soup.GetNamedTagAsInt("station_count", 0);
     if (count > 0) {
@@ -148,22 +207,31 @@ class DinasKaiRule isclass ScenarioBehavior {
       for (i = 0; i < count; i++) {
         string idx = (string)i;
         string n = soup.GetNamedTag("st_name_" + idx);
-        string s = soup.GetNamedTag("st_sched_" + idx);
-        AddStation(n, s);
+        string a = soup.GetNamedTag("st_arr_" + idx);
+        string d = soup.GetNamedTag("st_dep_" + idx);
+        AddStation(n, a, d);
       }
     }
+    RefreshValidation();
   }
 
-  // -------------------------------------------------------------------
-  // Antarmuka Mode Edit Session di dalam game
-  // -------------------------------------------------------------------
   public string GetDescriptionHTML(void) {
     string html = "<font color='#FFFFFF'>";
-    html = html + "<b>KA " + trainCode + " - " + trainName + "</b><br>";
-    html = html + "<small>Relasi: " + relation + "</small><br>";
-    html = html + "<small>Radius Trackmark: " + (string)((int)triggerRadius) + " m | Auto-Ceklis: " + (autoCheckOnArrival ? "ON" : "OFF") + "</small><br>";
-    html = html + "<a href='live://property/edit_train'>[Edit Info KA]</a> ";
-    html = html + "<a href='live://property/toggle_auto'>[Toggle Auto-Ceklis]</a> ";
+    html = html + "<b>Pengaturan Dinas KA</b><br>";
+    html = html + "Kode KA: <b>" + trainCode + "</b> ";
+    html = html + "<a href='live://property/input_code'>[Ketik]</a> ";
+    html = html + "<a href='live://property/cycle_code'>[Preset]</a><br>";
+
+    html = html + "Nama KA: <b>" + trainName + "</b> ";
+    html = html + "<a href='live://property/input_name'>[Ketik]</a> ";
+    html = html + "<a href='live://property/cycle_name'>[Preset]</a><br>";
+
+    html = html + "Relasi: <b>" + relation + "</b> ";
+    html = html + "<a href='live://property/input_rel'>[Ketik]</a> ";
+    html = html + "<a href='live://property/cycle_rel'>[Preset]</a><br>";
+
+    html = html + "<small>Status: <b>" + GetSessionStatusText() + "</b> | TASPAT: <b>" + (string)taspatViolations + "</b> | Sinyal: <b>" + (string)signalViolations + "</b></small><br>";
+    html = html + "<a href='live://property/toggle_auto'>[Auto-Ceklis: " + (autoCheckOnArrival ? "ON" : "OFF") + "]</a> ";
     html = html + "<a href='live://property/add_station'>[+ Tambah Stasiun]</a><br><br>";
 
     if (validationMsg != "") {
@@ -174,65 +242,125 @@ class DinasKaiRule isclass ScenarioBehavior {
     int i;
     for (i = 0; i < stations.size(); i++) {
       string idx = (string)i;
-      string displayName = (stations[i].name == "") ? "<font color='#FCA5A5'><i>[WAJIB DIISI]</i></font>" : stations[i].name;
+      string displayName = (stations[i].name == "")
+        ? "<font color='#FCA5A5'><i>[WAJIB DIISI]</i></font>"
+        : "<b>" + stations[i].name + "</b>";
+
       html = html + "<tr>";
-      html = html + "<td>" + (string)(i + 1) + ". " + displayName + " (" + stations[i].sched + ")</td>";
+      html = html + "<td>" + (string)(i + 1) + ". " + displayName + " | Datang: <b>" + stations[i].schedArrival + "</b> | Berangkat: <b>" + stations[i].schedDeparture + "</b></td>";
       html = html + "<td align='right'>";
-      html = html + "<a href='live://property/edit_st_" + idx + "'>[Edit]</a> ";
+      html = html + "<a href='live://property/name_st_" + idx + "'>[Nama]</a> ";
+      html = html + "<a href='live://property/arr_st_" + idx + "'>[Tiba]</a> ";
+      html = html + "<a href='live://property/dep_st_" + idx + "'>[Brkt]</a> ";
       html = html + "<a href='live://property/del_st_" + idx + "'>[Hapus]</a>";
       html = html + "</td>";
       html = html + "</tr>";
     }
-    html = html + "</table>";
-    html = html + "</font>";
+    html = html + "</table></font>";
     return html;
   }
 
   public string GetPropertyType(string p_propertyID) {
-    if (p_propertyID == "edit_train" or
+    if (p_propertyID == "input_code" or
+        p_propertyID == "input_name" or
+        p_propertyID == "input_rel" or
+        Str.StartsWith(p_propertyID, "name_st_") or
+        Str.StartsWith(p_propertyID, "arr_st_") or
+        Str.StartsWith(p_propertyID, "dep_st_")) {
+      return "string";
+    }
+    if (p_propertyID == "cycle_code" or
+        p_propertyID == "cycle_name" or
+        p_propertyID == "cycle_rel" or
         p_propertyID == "toggle_auto" or
         p_propertyID == "add_station" or
-        Str.StartsWith(p_propertyID, "edit_st_") or
         Str.StartsWith(p_propertyID, "del_st_")) {
       return "link";
     }
     return inherited(p_propertyID);
   }
 
+  public string GetPropertyName(string p_propertyID) {
+    if (p_propertyID == "input_code") return "Kode KA";
+    if (p_propertyID == "input_name") return "Nama KA";
+    if (p_propertyID == "input_rel") return "Relasi KA (Asal - Tujuan)";
+    if (Str.StartsWith(p_propertyID, "name_st_")) return "Nama Stasiun";
+    if (Str.StartsWith(p_propertyID, "arr_st_")) return "Jadwal Kedatangan (HH:MM)";
+    if (Str.StartsWith(p_propertyID, "dep_st_")) return "Jadwal Keberangkatan (HH:MM)";
+    return inherited(p_propertyID);
+  }
+
+  public void SetPropertyValue(string p_propertyID, string p_value) {
+    if (p_propertyID == "input_code") {
+      if (p_value != "") trainCode = p_value;
+    } else if (p_propertyID == "input_name") {
+      if (p_value != "") trainName = p_value;
+    } else if (p_propertyID == "input_rel") {
+      if (p_value != "") relation = p_value;
+    } else if (Str.StartsWith(p_propertyID, "name_st_")) {
+      int idx = Str.ToInt(p_propertyID[8, p_propertyID.size()]);
+      if (idx >= 0 and idx < stations.size()) {
+        stations[idx].name = p_value;
+      }
+    } else if (Str.StartsWith(p_propertyID, "arr_st_")) {
+      int idx = Str.ToInt(p_propertyID[7, p_propertyID.size()]);
+      if (idx >= 0 and idx < stations.size() and p_value != "") {
+        stations[idx].schedArrival = p_value;
+      }
+    } else if (Str.StartsWith(p_propertyID, "dep_st_")) {
+      int idx = Str.ToInt(p_propertyID[7, p_propertyID.size()]);
+      if (idx >= 0 and idx < stations.size() and p_value != "") {
+        stations[idx].schedDeparture = p_value;
+      }
+    } else {
+      inherited(p_propertyID, p_value);
+    }
+    RefreshValidation();
+  }
+
   public void LinkPropertyValue(string p_propertyID) {
-    if (p_propertyID == "add_station") {
-      // Kosongkan nama awal agar pembuat sesi wajib mengisi nama stasiun
-      AddStation("", "00:00");
-      validationMsg = "Ada stasiun baru yang namanya wajib diisi.";
+    InitPresets();
+
+    if (p_propertyID == "cycle_code") {
+      trainCode = CyclePreset(trainCode, codePresets);
+    } else if (p_propertyID == "cycle_name") {
+      trainName = CyclePreset(trainName, namePresets);
+    } else if (p_propertyID == "cycle_rel") {
+      relation = CyclePreset(relation, relationPresets);
     } else if (p_propertyID == "toggle_auto") {
       autoCheckOnArrival = !autoCheckOnArrival;
+    } else if (p_propertyID == "add_station") {
+      AddStation("", "00:00", "00:00");
     } else if (Str.StartsWith(p_propertyID, "del_st_")) {
       string numStr = p_propertyID[7, p_propertyID.size()];
       RemoveStationAt(Str.ToInt(numStr));
-    } else if (Str.StartsWith(p_propertyID, "edit_st_")) {
-      // Contoh siklus cepat/pengeditan awal; bisa dikembangkan dengan dialog/string property
-      string numStr = p_propertyID[8, p_propertyID.size()];
-      int idx = Str.ToInt(numStr);
-      if (idx >= 0 and idx < stations.size()) {
-        if (stations[idx].name == "") {
-          stations[idx].name = "Stasiun_" + (string)(idx + 1);
-          validationMsg = "";
-        }
-      }
     } else {
       inherited(p_propertyID);
     }
 
-    if (HasEmptyStationName()) {
-      validationMsg = "Nama stasiun wajib diisi sebelum memakai sesi!";
-    } else {
-      validationMsg = "";
-    }
+    RefreshValidation();
   }
 
-  // -------------------------------------------------------------------
-  // Pencocokan Nama Stasiun ke Trackmark di Rute
-  // -------------------------------------------------------------------
+  string NormalizeStationKey(string raw) {
+    string s = Str.ToLower(raw);
+    string cleaned = "";
+    bool prevSpace = false;
+    int i;
+    for (i = 0; i < s.size(); i++) {
+      string ch = s[i, i + 1];
+      if (ch == " " or ch == "_" or ch == "-") {
+        if (!prevSpace and cleaned.size() > 0) {
+          cleaned = cleaned + " ";
+          prevSpace = true;
+        }
+      } else {
+        cleaned = cleaned + ch;
+        prevSpace = false;
+      }
+    }
+    return cleaned;
+  }
+
   void MatchTrackmarksInRoute() {
     Trackmark[] tms = World.GetTrackmarkList();
     int i, j;
@@ -240,24 +368,36 @@ class DinasKaiRule isclass ScenarioBehavior {
       stations[i].tm = null;
       stations[i].tmFound = false;
 
-      string target = Str.ToLower(stations[i].name);
-      if (target == "") {
+      string targetKey = NormalizeStationKey(stations[i].name);
+      if (targetKey == "") {
         continue;
       }
 
       for (j = 0; j < tms.size(); j++) {
-        if (tms[j] != null and Str.ToLower(tms[j].GetName()) == target) {
-          stations[i].tm = tms[j];
-          stations[i].tmFound = true;
-          break;
+        if (tms[j] != null) {
+          string tmKey = NormalizeStationKey(tms[j].GetName());
+          if (tmKey == targetKey) {
+            stations[i].tm = tms[j];
+            stations[i].tmFound = true;
+            break;
+          }
         }
       }
     }
   }
 
-  string GetGameClockHHMM() {
-    float t = World.GetGameTime();
-    int totalMinutes = (int)(t * 1440.0);
+  float GetSessionTimeFraction() {
+    float rawTime = World.GetGameTime();
+    float frac = rawTime - (float)((int)rawTime);
+    if (frac < 0.0) {
+      frac = frac + 1.0;
+    }
+    return frac;
+  }
+
+  string GetSessionClockHHMM() {
+    float frac = GetSessionTimeFraction();
+    int totalMinutes = (int)(frac * 1440.0 + 0.5) % 1440;
     int hh = (totalMinutes / 60) % 24;
     int mm = totalMinutes % 60;
     string sh = (hh < 10 ? "0" : "") + (string)hh;
@@ -269,9 +409,48 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (idx < 0 or idx >= stations.size()) {
       return;
     }
+    string nowClock = GetSessionClockHHMM();
     if (!stations[idx].checked) {
       stations[idx].checked = true;
-      stations[idx].actual = GetGameClockHHMM();
+      stations[idx].actualArrival = nowClock;
+      stations[idx].actualDeparture = nowClock;
+    } else {
+      stations[idx].actualDeparture = nowClock;
+    }
+  }
+
+  void CheckViolations() {
+    if (violationCooldown > 0.0) {
+      violationCooldown = violationCooldown - 1.0;
+      if (violationCooldown < 0.0) {
+        violationCooldown = 0.0;
+      }
+    }
+
+    Train playerTrain = World.GetCurrentTrain();
+    if (playerTrain == null) {
+      return;
+    }
+
+    float speed = playerTrain.GetVelocity();
+    if (speed < 0.0) {
+      speed = -speed;
+    }
+
+    if (speed > maxAllowedSpeedMps and violationCooldown <= 0.0) {
+      taspatViolations++;
+      taspatActiveFlag = true;
+      violationCooldown = 5.0;
+    }
+
+    Signal nextSig = playerTrain.GetNextSignal(true, 120.0);
+    if (nextSig != null) {
+      int aspect = nextSig.GetSignalState();
+      if (aspect == Signal.STOP and speed > 1.0 and violationCooldown <= 0.0) {
+        signalViolations++;
+        signalActiveFlag = true;
+        violationCooldown = 5.0;
+      }
     }
   }
 
@@ -286,18 +465,13 @@ class DinasKaiRule isclass ScenarioBehavior {
       StationItem st = stations[i];
       if (!st.checked and st.tm != null) {
         float dist = playerTrain.GetDistanceTo(st.tm);
-        if (dist >= 0.0 and dist <= triggerRadius) {
-          if (autoCheckOnArrival) {
-            MarkStationChecked(i);
-          }
+        if (dist >= 0.0 and dist <= triggerRadius and autoCheckOnArrival) {
+          MarkStationChecked(i);
         }
       }
     }
   }
 
-  // -------------------------------------------------------------------
-  // Render HUD Browser HTML (Putih + Biru Gelap #102542 + Logo KAI)
-  // -------------------------------------------------------------------
   int CountCheckedStations() {
     int total = 0;
     int i;
@@ -310,65 +484,64 @@ class DinasKaiRule isclass ScenarioBehavior {
   }
 
   string BuildHudHTML() {
+    int checkedCount = CountCheckedStations();
+    bool finishedAll = (stations.size() > 0 and checkedCount >= stations.size());
+    bool hasAnyViolation = (taspatViolations > 0 or signalViolations > 0);
+
     string html = "<html><body>";
     html = html + "<table width='100%' bgcolor='#FFFFFF' cellpadding='4' cellspacing='0'>";
 
-    // Header atas: Biru Gelap (#102542) + Logo KAI di kiri + tombol Min/Max di kanan
+    // Header biru gelap (#102542): Logo KAI + Info Dinas + Logo KAI Services + Jam
     html = html + "<tr bgcolor='#102542'>";
-    html = html + "<td width='48' align='center' valign='middle'>";
-    html = html + "<img src='Logo_PT_KAI_2020.tga' width='40' height='24'>";
-    html = html + "</td>";
-    html = html + "<td>";
-    html = html + "<font color='#FFFFFF'><b>KA " + trainCode + " - " + trainName + "</b></font><br>";
-    html = html + "<font color='#CBD5E1'><small>Relasi: " + relation + "</small></font>";
-    html = html + "</td>";
-    html = html + "<td width='44' align='right' valign='middle'>";
-    html = html + "<a href='live://hud/toggle_min'><font color='#FFFFFF'><b>" + (minimized ? "[+]" : "[-]") + "</b></font></a>";
-    html = html + "</td>";
+    html = html + "<td width='48' align='center' valign='middle'><img src='Logo_PT_KAI_2020.tga' width='40' height='24'></td>";
+    html = html + "<td><font color='#FFFFFF'><b>Dinas " + trainName + " (" + trainCode + ")</b></font><br>";
+    html = html + "<font color='#CBD5E1'><small>Relasi: " + relation + "</small></font></td>";
+    html = html + "<td width='48' align='center' valign='middle'><img src='Logo_KAI_Services.tga.tga' width='40' height='24'></td>";
+    html = html + "<td width='92' align='right' valign='middle'><font color='#FFFFFF'><small><b>pukul: " + GetSessionClockHHMM() + "</b></small> ";
+    html = html + "<a href='live://hud/toggle_min'><font color='#FFFFFF'><b>" + (minimized ? "[+]" : "[-]") + "</b></font></a></font></td>";
     html = html + "</tr>";
 
-    // Badan utama: Putih (#FFFFFF)
+    // Badan putih (#FFFFFF)
     if (!minimized) {
       html = html + "<tr bgcolor='#E2E8F0'>";
-      html = html + "<td><font color='#0F172A'><b>Stasiun</b></font></td>";
-      html = html + "<td><font color='#0F172A'><b>Jadwal</b></font></td>";
-      html = html + "<td><font color='#0F172A'><b>Aktual</b></font></td>";
-      html = html + "<td align='center'><font color='#0F172A'><b>Ceklis</b></font></td>";
+      html = html + "<td><font color='#0F172A'><b>No</b></font></td>";
+      html = html + "<td><font color='#0F172A'><b>Nama stasiun pemberhentian</b></font></td>";
+      html = html + "<td><font color='#0F172A'><b>Keberangkatan</b></font></td>";
+      html = html + "<td><font color='#0F172A'><b>Kedatangan</b></font></td>";
+      html = html + "<td><font color='#0F172A'><b>Keterangan</b></font></td>";
       html = html + "</tr>";
 
       int i;
       for (i = 0; i < stations.size(); i++) {
         StationItem st = stations[i];
         string tmTag = st.tmFound ? "" : " <font color='#B45309'><small>(no-TM)</small></font>";
-        string actionCell = "";
-
-        if (st.checked) {
-          actionCell = "<font color='#15803D'><b>[v] OK</b></font>";
-        } else {
-          actionCell = "<a href='live://hud/check_" + (string)i + "'><font color='#102542'><b>[Ceklis]</b></font></a>";
-        }
+        string ketText = hasAnyViolation
+          ? "<font color='#B91C1C'><b>[x] Pelanggaran</b></font>"
+          : (st.checked ? "<font color='#15803D'><b>[v] Aman</b></font>" : "<a href='live://hud/check_" + (string)i + "'><font color='#102542'><b>[ ] Ceklis</b></font></a>");
 
         html = html + "<tr bgcolor='#FFFFFF'>";
-        html = html + "<td><font color='#0F172A'>" + st.name + "</font>" + tmTag + "</td>";
-        html = html + "<td><font color='#334155'>" + st.sched + "</font></td>";
-        html = html + "<td><font color='#15803D'><b>" + st.actual + "</b></font></td>";
-        html = html + "<td align='center'>" + actionCell + "</td>";
+        html = html + "<td><font color='#0F172A'>" + (string)(i + 1) + "</font></td>";
+        html = html + "<td><font color='#0F172A'><b>" + st.name + "</b></font>" + tmTag + "</td>";
+        html = html + "<td><font color='#334155'>" + st.actualDeparture + " <small>(" + st.schedDeparture + ")</small></font></td>";
+        html = html + "<td><font color='#334155'>" + st.actualArrival + " <small>(" + st.schedArrival + ")</small></font></td>";
+        html = html + "<td>" + ketText + "</td>";
         html = html + "</tr>";
       }
     }
 
-    // Footer bawah: Biru Gelap (#102542)
+    // Footer biru gelap (#102542): Rekap Stasiun, Pelanggaran TASPAT & Sinyal, Pesan Selesai
     html = html + "<tr bgcolor='#102542'>";
-    html = html + "<td colspan='4' align='center'>";
-    html = html + "<font color='#FFFFFF'><small>";
-    html = html + "Ceklis: " + (string)CountCheckedStations() + "/" + (string)stations.size();
-    html = html + " | Jam: " + GetGameClockHHMM();
-    html = html + "</small></font>";
-    html = html + "</td>";
+    html = html + "<td colspan='4'><font color='#FFFFFF'><small>";
+    html = html + "Total Stasiun: <b>" + (string)checkedCount + "/" + (string)stations.size() + "</b>";
+    html = html + " | Pelanggaran TASPAT: <b>" + (string)taspatViolations + "</b>";
+    html = html + " | Pelanggaran Sinyal: <b>" + (string)signalViolations + "</b>";
+    if (finishedAll) {
+      html = html + "<br><b>Dinas selesai, selamat beristirahat saat sudah mencapai stasiun akhir.</b>";
+    }
+    html = html + "</small></font></td>";
     html = html + "</tr>";
 
-    html = html + "</table>";
-    html = html + "</body></html>";
+    html = html + "</table></body></html>";
     return html;
   }
 
@@ -378,9 +551,6 @@ class DinasKaiRule isclass ScenarioBehavior {
     }
   }
 
-  // -------------------------------------------------------------------
-  // Penanganan Event Klik pada HUD Browser
-  // -------------------------------------------------------------------
   void HandleBrowserURL(Message msg) {
     string url = msg.minor;
     if (url == "live://hud/toggle_min") {
@@ -393,11 +563,9 @@ class DinasKaiRule isclass ScenarioBehavior {
     }
   }
 
-  // -------------------------------------------------------------------
-  // Loop Utama Saat Mode Drive (Pengganti int main + sleep)
-  // -------------------------------------------------------------------
   thread void DriveLoop() {
     while (isDriving) {
+      CheckViolations();
       CheckPlayerTrainProximity();
       UpdateHudView();
       Sleep(1.0);
@@ -415,7 +583,7 @@ class DinasKaiRule isclass ScenarioBehavior {
 
       if (hudBrowser == null) {
         hudBrowser = Constructors.NewBrowser();
-        hudBrowser.SetWindowRect(16, 16, 420, 290);
+        hudBrowser.SetWindowRect(16, 16, 520, 320);
         AddHandler(this, "Browser-URL", "", "HandleBrowserURL");
       }
 
