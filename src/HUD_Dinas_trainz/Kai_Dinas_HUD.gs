@@ -109,8 +109,18 @@ class DinasKaiRule isclass ScenarioBehavior {
   void AddStation(string stName, string stArr, string stDep) {
     StationItem item = new StationItem();
     item.name = stName;
-    item.schedArrival = (stArr == "") ? "00:00" : stArr;
-    item.schedDeparture = (stDep == "") ? "00:00" : stDep;
+   if (stArr == "") {
+    item.schedArrival = "00:00";
+} else {
+    item.schedArrival = stArr;
+}
+
+if (stDep == "") {
+    item.schedDeparture = "00:00";
+} else {
+    item.schedDeparture = stDep;
+}
+
     item.actualArrival = "--:--";
     item.actualDeparture = "--:--";
     item.checked = false;
