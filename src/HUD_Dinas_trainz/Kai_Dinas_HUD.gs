@@ -4,8 +4,9 @@
 // 1. Edit Session: Kode KA, Nama KA, Relasi, Jadwal Stasiun, Tambah/Hapus
 // 2. Validasi wajib nama stasiun (tidak boleh kosong)
 // 3. Simpan & muat data sesi via Soup (Save/Load Session)
-// 4. Pencocokan nama stasiun ke Trackmark (abaikan huruf besar/kecil & spasi/_/-)
-// 5. Mengikuti jam session (World.GetGameTime) & HUD HTML putih-biru gelap
+// 4. Pencocokan nama stasiun ke Trackmark terdaftar (abaikan huruf/spasi/_/-)
+// 5. Deteksi mundur/salah urutan trackmark sebagai pelanggaran sinyal
+// 6. Mengikuti jam session (World.GetGameTime) & HUD HTML putih-biru gelap
 // =====================================================================
 
 include "ScenarioBehavior.gs"
@@ -23,6 +24,7 @@ class StationItem {
   public string actualArrival = "--:--";
   public string actualDeparture = "--:--";
   public bool checked = false;
+  public bool wasInside = false;
   public bool tmFound = false;
   public Trackmark tm = null;
 };
@@ -33,8 +35,8 @@ class DinasKaiRule isclass ScenarioBehavior {
   string relation = "Gambir - Manggarai";
 
   bool minimized = false;
-  bool autoCheckOnArrival = false;
-  float triggerRadius = 150.0;
+  bool autoCheckOnArrival = true;
+  float triggerRadius = 100.0;
 
   float maxAllowedSpeedMps = 25.0;
   bool taspatActiveFlag = false;
@@ -43,6 +45,7 @@ class DinasKaiRule isclass ScenarioBehavior {
   int signalViolations = 0;
   float violationCooldown = 0.0;
 
+  int expectedIndex = 0;
   string validationMsg = "";
   StationItem[] stations = new StationItem[0];
 
@@ -96,6 +99,7 @@ class DinasKaiRule isclass ScenarioBehavior {
   public void Init(Asset asset) {
     inherited(asset);
     InitPresets();
+    triggerRadius = 100.0;
     if (stations.size() == 0) {
       AddStation("Gambir", "08:00", "08:15");
       AddStation("Manggarai", "08:30", "08:35");
@@ -110,6 +114,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     item.actualArrival = "--:--";
     item.actualDeparture = "--:--";
     item.checked = false;
+    item.wasInside = false;
     item.tmFound = false;
     item.tm = null;
     stations[stations.size()] = item;
@@ -134,6 +139,12 @@ class DinasKaiRule isclass ScenarioBehavior {
       }
     }
     stations = nextArr;
+    if (expectedIndex >= stations.size()) {
+      expectedIndex = stations.size() - 1;
+    }
+    if (expectedIndex < 0) {
+      expectedIndex = 0;
+    }
     validationMsg = "";
   }
 
@@ -167,7 +178,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     soup.SetNamedTag("train_code", trainCode);
     soup.SetNamedTag("train_name", trainName);
     soup.SetNamedTag("relation", relation);
-    soup.SetNamedTag("trigger_radius", triggerRadius);
+    soup.SetNamedTag("trigger_radius", 100.0);
     soup.SetNamedTag("auto_check", autoCheckOnArrival ? 1 : 0);
     soup.SetNamedTag("max_speed_mps", maxAllowedSpeedMps);
     soup.SetNamedTag("station_count", stations.size());
@@ -185,6 +196,7 @@ class DinasKaiRule isclass ScenarioBehavior {
   public void SetProperties(Soup soup) {
     inherited(soup);
     InitPresets();
+    triggerRadius = 100.0;
     if (soup == null) {
       return;
     }
@@ -196,8 +208,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (vName != "") trainName = vName;
     if (vRel != "") relation = vRel;
 
-    triggerRadius = soup.GetNamedTagAsFloat("trigger_radius", 150.0);
-    autoCheckOnArrival = (soup.GetNamedTagAsInt("auto_check", 0) == 1);
+    autoCheckOnArrival = (soup.GetNamedTagAsInt("auto_check", 1) == 1);
     maxAllowedSpeedMps = soup.GetNamedTagAsFloat("max_speed_mps", 25.0);
 
     int count = soup.GetNamedTagAsInt("station_count", 0);
@@ -212,6 +223,7 @@ class DinasKaiRule isclass ScenarioBehavior {
         AddStation(n, a, d);
       }
     }
+    expectedIndex = 0;
     RefreshValidation();
   }
 
@@ -367,6 +379,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     for (i = 0; i < stations.size(); i++) {
       stations[i].tm = null;
       stations[i].tmFound = false;
+      stations[i].wasInside = false;
 
       string targetKey = NormalizeStationKey(stations[i].name);
       if (targetKey == "") {
@@ -405,7 +418,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     return sh + ":" + sm;
   }
 
-  void MarkStationChecked(int idx) {
+  void RecordStationArrival(int idx) {
     if (idx < 0 or idx >= stations.size()) {
       return;
     }
@@ -414,8 +427,23 @@ class DinasKaiRule isclass ScenarioBehavior {
       stations[idx].checked = true;
       stations[idx].actualArrival = nowClock;
       stations[idx].actualDeparture = nowClock;
-    } else {
-      stations[idx].actualDeparture = nowClock;
+    }
+  }
+
+  void RecordStationDeparture(int idx) {
+    if (idx < 0 or idx >= stations.size()) {
+      return;
+    }
+    if (stations[idx].checked) {
+      stations[idx].actualDeparture = GetSessionClockHHMM();
+    }
+  }
+
+  void TriggerSignalViolation() {
+    if (violationCooldown <= 0.0) {
+      signalViolations++;
+      signalActiveFlag = true;
+      violationCooldown = 5.0;
     }
   }
 
@@ -432,11 +460,14 @@ class DinasKaiRule isclass ScenarioBehavior {
       return;
     }
 
-    float speed = playerTrain.GetVelocity();
-    if (speed < 0.0) {
-      speed = -speed;
+    float signedVel = playerTrain.GetVelocity();
+
+    // Kereta mundur di petak jalan diperlakukan sebagai pelanggaran sinyal
+    if (signedVel < -0.5) {
+      TriggerSignalViolation();
     }
 
+    float speed = (signedVel < 0.0) ? -signedVel : signedVel;
     if (speed > maxAllowedSpeedMps and violationCooldown <= 0.0) {
       taspatViolations++;
       taspatActiveFlag = true;
@@ -446,10 +477,8 @@ class DinasKaiRule isclass ScenarioBehavior {
     Signal nextSig = playerTrain.GetNextSignal(true, 120.0);
     if (nextSig != null) {
       int aspect = nextSig.GetSignalState();
-      if (aspect == Signal.STOP and speed > 1.0 and violationCooldown <= 0.0) {
-        signalViolations++;
-        signalActiveFlag = true;
-        violationCooldown = 5.0;
+      if (aspect == Signal.STOP and speed > 1.0) {
+        TriggerSignalViolation();
       }
     }
   }
@@ -460,15 +489,32 @@ class DinasKaiRule isclass ScenarioBehavior {
       return;
     }
 
+    // Hanya memproses trackmark yang terdaftar di daftar stasiun skrip
     int i;
     for (i = 0; i < stations.size(); i++) {
       StationItem st = stations[i];
-      if (!st.checked and st.tm != null) {
-        float dist = playerTrain.GetDistanceTo(st.tm);
-        if (dist >= 0.0 and dist <= triggerRadius and autoCheckOnArrival) {
-          MarkStationChecked(i);
-        }
+      if (st.tm == null) {
+        continue;
       }
+
+      float dist = playerTrain.GetDistanceTo(st.tm);
+      bool isInside = (dist >= 0.0 and dist <= triggerRadius);
+
+      if (isInside and !st.wasInside) {
+        if (i < expectedIndex) {
+          // Masuk ke trackmark stasiun yang lebih awal dari urutan aktif = salah arah/mundur
+          TriggerSignalViolation();
+        } else if (i == expectedIndex and autoCheckOnArrival) {
+          RecordStationArrival(i);
+          if (expectedIndex < stations.size() - 1) {
+            expectedIndex++;
+          }
+        }
+      } else if (!isInside and st.wasInside and st.checked) {
+        RecordStationDeparture(i);
+      }
+
+      st.wasInside = isInside;
     }
   }
 
@@ -496,7 +542,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     html = html + "<td width='48' align='center' valign='middle'><img src='Logo_PT_KAI_2020.tga' width='40' height='24'></td>";
     html = html + "<td><font color='#FFFFFF'><b>Dinas " + trainName + " (" + trainCode + ")</b></font><br>";
     html = html + "<font color='#CBD5E1'><small>Relasi: " + relation + "</small></font></td>";
-    html = html + "<td width='48' align='center' valign='middle'><img src='Logo_KAI_Services.tga.tga' width='40' height='24'></td>";
+    html = html + "<td width='48' align='center' valign='middle'><img src='kai_services_logo.tga' width='40' height='24'></td>";
     html = html + "<td width='92' align='right' valign='middle'><font color='#FFFFFF'><small><b>pukul: " + GetSessionClockHHMM() + "</b></small> ";
     html = html + "<a href='live://hud/toggle_min'><font color='#FFFFFF'><b>" + (minimized ? "[+]" : "[-]") + "</b></font></a></font></td>";
     html = html + "</tr>";
@@ -558,7 +604,11 @@ class DinasKaiRule isclass ScenarioBehavior {
       UpdateHudView();
     } else if (Str.StartsWith(url, "live://hud/check_")) {
       string idxStr = url[15, url.size()];
-      MarkStationChecked(Str.ToInt(idxStr));
+      int idx = Str.ToInt(idxStr);
+      RecordStationArrival(idx);
+      if (idx >= expectedIndex and idx < stations.size() - 1) {
+        expectedIndex = idx + 1;
+      }
       UpdateHudView();
     }
   }
