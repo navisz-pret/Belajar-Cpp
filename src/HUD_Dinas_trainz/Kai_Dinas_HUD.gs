@@ -430,6 +430,24 @@ class DinasKaiRule isclass ScenarioBehavior {
     return frac;
   }
 
+  string FormatTwoDigits(int val) {
+    string s = "";
+    if (val < 10) {
+      s = "0";
+    }
+    if (val == 0) return s + "0";
+    if (val == 1) return s + "1";
+    if (val == 2) return s + "2";
+    if (val == 3) return s + "3";
+    if (val == 4) return s + "4";
+    if (val == 5) return s + "5";
+    if (val == 6) return s + "6";
+    if (val == 7) return s + "7";
+    if (val == 8) return s + "8";
+    if (val == 9) return s + "9";
+    return (string)val;
+  }
+
   string GetSessionClockHHMM() {
     float frac = GetSessionTimeFraction();
     float rawMinutes = frac * 1440.0 + 0.5;
@@ -444,17 +462,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     int hh = totalMinutes / 60;
     int mm = totalMinutes - (hh * 60);
 
-    string sh = (string)hh;
-    if (hh < 10) {
-      sh = "0" + sh;
-    }
-
-    string sm = (string)mm;
-    if (mm < 10) {
-      sm = "0" + sm;
-    }
-
-    return sh + ":" + sm;
+    return FormatTwoDigits(hh) + ":" + FormatTwoDigits(mm);
   }
 
   void RecordStationArrival(int idx) {
@@ -527,8 +535,8 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (ma == null or mb == null) {
       return -1.0;
     }
-    float dx = ma.GetPosition().x - mb.GetPosition().x;
-    float dy = ma.GetPosition().y - mb.GetPosition().y;
+    float dx = ma.GetPositionX() - mb.GetPositionX();
+    float dy = ma.GetPositionY() - mb.GetPositionY();
     return Math.Sqrt(dx * dx + dy * dy);
   }
 
@@ -693,7 +701,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       if (hudBrowser == null) {
         hudBrowser = Constructors.NewBrowser();
         hudBrowser.SetWindowRect(16, 16, 520, 320);
-        Snitch("Browser-URL", "", "HandleBrowserURL");
+        World.Snitch("Browser-URL", "", me, "HandleBrowserURL");
       }
 
       UpdateHudView();
