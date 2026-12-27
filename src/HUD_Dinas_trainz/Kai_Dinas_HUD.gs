@@ -109,17 +109,17 @@ class DinasKaiRule isclass ScenarioBehavior {
   void AddStation(string stName, string stArr, string stDep) {
     StationItem item = new StationItem();
     item.name = stName;
-   if (stArr == "") {
-    item.schedArrival = "00:00";
-} else {
-    item.schedArrival = stArr;
-}
+    if (stArr == "") {
+      item.schedArrival = "00:00";
+    } else {
+      item.schedArrival = stArr;
+    }
 
-if (stDep == "") {
-    item.schedDeparture = "00:00";
-} else {
-    item.schedDeparture = stDep;
-}
+    if (stDep == "") {
+      item.schedDeparture = "00:00";
+    } else {
+      item.schedDeparture = stDep;
+    }
 
     item.actualArrival = "--:--";
     item.actualDeparture = "--:--";
@@ -189,7 +189,13 @@ if (stDep == "") {
     soup.SetNamedTag("train_name", trainName);
     soup.SetNamedTag("relation", relation);
     soup.SetNamedTag("trigger_radius", 100.0);
-    soup.SetNamedTag("auto_check", autoCheckOnArrival ? 1 : 0);
+
+    int autoCheckFlag = 0;
+    if (autoCheckOnArrival) {
+      autoCheckFlag = 1;
+    }
+    soup.SetNamedTag("auto_check", autoCheckFlag);
+
     soup.SetNamedTag("max_speed_mps", maxAllowedSpeedMps);
     soup.SetNamedTag("station_count", stations.size());
 
@@ -238,6 +244,11 @@ if (stDep == "") {
   }
 
   public string GetDescriptionHTML(void) {
+    string autoText = "OFF";
+    if (autoCheckOnArrival) {
+      autoText = "ON";
+    }
+
     string html = "<font color='#FFFFFF'>";
     html = html + "<b>Pengaturan Dinas KA</b><br>";
     html = html + "Kode KA: <b>" + trainCode + "</b> ";
@@ -253,7 +264,7 @@ if (stDep == "") {
     html = html + "<a href='live://property/cycle_rel'>[Preset]</a><br>";
 
     html = html + "<small>Status: <b>" + GetSessionStatusText() + "</b> | TASPAT: <b>" + (string)taspatViolations + "</b> | Sinyal: <b>" + (string)signalViolations + "</b></small><br>";
-    html = html + "<a href='live://property/toggle_auto'>[Auto-Ceklis: " + (autoCheckOnArrival ? "ON" : "OFF") + "]</a> ";
+    html = html + "<a href='live://property/toggle_auto'>[Auto-Ceklis: " + autoText + "]</a> ";
     html = html + "<a href='live://property/add_station'>[+ Tambah Stasiun]</a><br><br>";
 
     if (validationMsg != "") {
@@ -264,9 +275,12 @@ if (stDep == "") {
     int i;
     for (i = 0; i < stations.size(); i++) {
       string idx = (string)i;
-      string displayName = (stations[i].name == "")
-        ? "<font color='#FCA5A5'><i>[WAJIB DIISI]</i></font>"
-        : "<b>" + stations[i].name + "</b>";
+      string displayName = "";
+      if (stations[i].name == "") {
+        displayName = "<font color='#FCA5A5'><i>[WAJIB DIISI]</i></font>";
+      } else {
+        displayName = "<b>" + stations[i].name + "</b>";
+      }
 
       html = html + "<tr>";
       html = html + "<td>" + (string)(i + 1) + ". " + displayName + " | Datang: <b>" + stations[i].schedArrival + "</b> | Berangkat: <b>" + stations[i].schedDeparture + "</b></td>";
@@ -423,8 +437,17 @@ if (stDep == "") {
     int totalMinutes = (int)(frac * 1440.0 + 0.5) % 1440;
     int hh = (totalMinutes / 60) % 24;
     int mm = totalMinutes % 60;
-    string sh = (hh < 10 ? "0" : "") + (string)hh;
-    string sm = (mm < 10 ? "0" : "") + (string)mm;
+
+    string sh = (string)hh;
+    if (hh < 10) {
+      sh = "0" + sh;
+    }
+
+    string sm = (string)mm;
+    if (mm < 10) {
+      sm = "0" + sm;
+    }
+
     return sh + ":" + sm;
   }
 
@@ -477,7 +500,11 @@ if (stDep == "") {
       TriggerSignalViolation();
     }
 
-    float speed = (signedVel < 0.0) ? -signedVel : signedVel;
+    float speed = signedVel;
+    if (signedVel < 0.0) {
+      speed = -signedVel;
+    }
+
     if (speed > maxAllowedSpeedMps and violationCooldown <= 0.0) {
       taspatViolations++;
       taspatActiveFlag = true;
@@ -544,6 +571,11 @@ if (stDep == "") {
     bool finishedAll = (stations.size() > 0 and checkedCount >= stations.size());
     bool hasAnyViolation = (taspatViolations > 0 or signalViolations > 0);
 
+    string minSymbol = "[-]";
+    if (minimized) {
+      minSymbol = "[+]";
+    }
+
     string html = "<html><body>";
     html = html + "<table width='100%' bgcolor='#FFFFFF' cellpadding='4' cellspacing='0'>";
 
@@ -552,9 +584,9 @@ if (stDep == "") {
     html = html + "<td width='48' align='center' valign='middle'><img src='Logo_PT_KAI_2020.tga' width='40' height='24'></td>";
     html = html + "<td><font color='#FFFFFF'><b>Dinas " + trainName + " (" + trainCode + ")</b></font><br>";
     html = html + "<font color='#CBD5E1'><small>Relasi: " + relation + "</small></font></td>";
-    html = html + "<td width='48' align='center' valign='middle'><img src='kai_services_logo.tga' width='40' height='24'></td>";
+    html = html + "<td width='48' align='center' valign='middle'><img src='Logo_KAI_Services.tga' width='40' height='24'></td>";
     html = html + "<td width='92' align='right' valign='middle'><font color='#FFFFFF'><small><b>pukul: " + GetSessionClockHHMM() + "</b></small> ";
-    html = html + "<a href='live://hud/toggle_min'><font color='#FFFFFF'><b>" + (minimized ? "[+]" : "[-]") + "</b></font></a></font></td>";
+    html = html + "<a href='live://hud/toggle_min'><font color='#FFFFFF'><b>" + minSymbol + "</b></font></a></font></td>";
     html = html + "</tr>";
 
     // Badan putih (#FFFFFF)
@@ -570,10 +602,19 @@ if (stDep == "") {
       int i;
       for (i = 0; i < stations.size(); i++) {
         StationItem st = stations[i];
-        string tmTag = st.tmFound ? "" : " <font color='#B45309'><small>(no-TM)</small></font>";
-        string ketText = hasAnyViolation
-          ? "<font color='#B91C1C'><b>[x] Pelanggaran</b></font>"
-          : (st.checked ? "<font color='#15803D'><b>[v] Aman</b></font>" : "<a href='live://hud/check_" + (string)i + "'><font color='#102542'><b>[ ] Ceklis</b></font></a>");
+        string tmTag = " <font color='#B45309'><small>(no-TM)</small></font>";
+        if (st.tmFound) {
+          tmTag = "";
+        }
+
+        string ketText = "";
+        if (hasAnyViolation) {
+          ketText = "<font color='#B91C1C'><b>[x] Pelanggaran</b></font>";
+        } else if (st.checked) {
+          ketText = "<font color='#15803D'><b>[v] Aman</b></font>";
+        } else {
+          ketText = "<a href='live://hud/check_" + (string)i + "'><font color='#102542'><b>[ ] Ceklis</b></font></a>";
+        }
 
         html = html + "<tr bgcolor='#FFFFFF'>";
         html = html + "<td><font color='#0F172A'>" + (string)(i + 1) + "</font></td>";
