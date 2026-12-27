@@ -10,7 +10,6 @@ include "Signal.gs"
 include "Browser.gs"
 include "Soup.gs"
 
-
 class StationItem {
   public string name = "";
   public string schedArrival = "00:00";
@@ -433,9 +432,17 @@ class DinasKaiRule isclass ScenarioBehavior {
 
   string GetSessionClockHHMM() {
     float frac = GetSessionTimeFraction();
-    int totalMinutes = (int)(frac * 1440.0 + 0.5) % 1440;
-    int hh = (totalMinutes / 60) % 24;
-    int mm = totalMinutes % 60;
+    float rawMinutes = frac * 1440.0 + 0.5;
+    int totalMinutes = (int)rawMinutes;
+    while (totalMinutes >= 1440) {
+      totalMinutes = totalMinutes - 1440;
+    }
+    while (totalMinutes < 0) {
+      totalMinutes = totalMinutes + 1440;
+    }
+
+    int hh = totalMinutes / 60;
+    int mm = totalMinutes - (hh * 60);
 
     string sh = (string)hh;
     if (hh < 10) {
@@ -520,8 +527,8 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (ma == null or mb == null) {
       return -1.0;
     }
-    float dx = ma.GetMapPositionX() - mb.GetMapPositionX();
-    float dy = ma.GetMapPositionY() - mb.GetMapPositionY();
+    float dx = ma.GetPosition().x - mb.GetPosition().x;
+    float dy = ma.GetPosition().y - mb.GetPosition().y;
     return Math.Sqrt(dx * dx + dy * dy);
   }
 
@@ -686,7 +693,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       if (hudBrowser == null) {
         hudBrowser = Constructors.NewBrowser();
         hudBrowser.SetWindowRect(16, 16, 520, 320);
-        AddHandler("Browser-URL", "", "HandleBrowserURL");
+        Snitch("Browser-URL", "", "HandleBrowserURL");
       }
 
       UpdateHudView();
