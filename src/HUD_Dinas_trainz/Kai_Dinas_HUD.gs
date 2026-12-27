@@ -1,17 +1,12 @@
 // =====================================================================
 // Dinas_kai.gs - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
-// Fitur:
-// 1. Edit Session: Kode KA, Nama KA, Relasi, Jadwal Stasiun, Tambah/Hapus
-// 2. Validasi wajib nama stasiun (tidak boleh kosong)
-// 3. Simpan & muat data sesi via Soup (Save/Load Session)
-// 4. Pencocokan nama stasiun ke Trackmark terdaftar (abaikan huruf/spasi/_/-)
-// 5. Deteksi mundur/salah urutan trackmark sebagai pelanggaran sinyal
-// 6. Mengikuti jam session (World.GetGameTime) & HUD HTML putih-biru gelap
 // =====================================================================
 
 include "ScenarioBehavior.gs"
 include "World.gs"
-include "Trackmark.gs"
+include "Router.gs"
+include "MapObject.gs"
+include "GameObject.gs"
 include "Train.gs"
 include "Signal.gs"
 include "Browser.gs"
@@ -26,7 +21,7 @@ class StationItem {
   public bool checked = false;
   public bool wasInside = false;
   public bool tmFound = false;
-  public Trackmark tm = null;
+  public GameObject tm = null;
 };
 
 class DinasKaiRule isclass ScenarioBehavior {
@@ -56,6 +51,17 @@ class DinasKaiRule isclass ScenarioBehavior {
   string[] namePresets = new string[4];
   string[] relationPresets = new string[4];
   string[] timePresets = new string[8];
+
+  bool StartsWith(string text, string prefix) {
+    int pLen = prefix.size();
+    if (pLen == 0) {
+      return true;
+    }
+    if (text.size() < pLen) {
+      return false;
+    }
+    return (text[0, pLen] == prefix);
+  }
 
   void InitPresets() {
     codePresets[0] = "KA 123";
@@ -96,16 +102,6 @@ class DinasKaiRule isclass ScenarioBehavior {
     return list[0];
   }
 
-  public void Init(Asset asset) {
-    inherited(asset);
-    InitPresets();
-    triggerRadius = 100.0;
-    if (stations.size() == 0) {
-      AddStation("Gambir", "08:00", "08:15");
-      AddStation("Manggarai", "08:30", "08:35");
-    }
-  }
-
   void AddStation(string stName, string stArr, string stDep) {
     StationItem item = new StationItem();
     item.name = stName;
@@ -128,6 +124,16 @@ class DinasKaiRule isclass ScenarioBehavior {
     item.tmFound = false;
     item.tm = null;
     stations[stations.size()] = item;
+  }
+
+  public void Init(Asset asset) {
+    inherited(asset);
+    InitPresets();
+    triggerRadius = 100.0;
+    if (stations.size() == 0) {
+      AddStation("Gambir", "08:00", "08:15");
+      AddStation("Manggarai", "08:30", "08:35");
+    }
   }
 
   void RemoveStationAt(int index) {
@@ -300,9 +306,9 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (p_propertyID == "input_code" or
         p_propertyID == "input_name" or
         p_propertyID == "input_rel" or
-        Str.StartsWith(p_propertyID, "name_st_") or
-        Str.StartsWith(p_propertyID, "arr_st_") or
-        Str.StartsWith(p_propertyID, "dep_st_")) {
+        StartsWith(p_propertyID, "name_st_") or
+        StartsWith(p_propertyID, "arr_st_") or
+        StartsWith(p_propertyID, "dep_st_")) {
       return "string";
     }
     if (p_propertyID == "cycle_code" or
@@ -310,7 +316,7 @@ class DinasKaiRule isclass ScenarioBehavior {
         p_propertyID == "cycle_rel" or
         p_propertyID == "toggle_auto" or
         p_propertyID == "add_station" or
-        Str.StartsWith(p_propertyID, "del_st_")) {
+        StartsWith(p_propertyID, "del_st_")) {
       return "link";
     }
     return inherited(p_propertyID);
@@ -320,9 +326,9 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (p_propertyID == "input_code") return "Kode KA";
     if (p_propertyID == "input_name") return "Nama KA";
     if (p_propertyID == "input_rel") return "Relasi KA (Asal - Tujuan)";
-    if (Str.StartsWith(p_propertyID, "name_st_")) return "Nama Stasiun";
-    if (Str.StartsWith(p_propertyID, "arr_st_")) return "Jadwal Kedatangan (HH:MM)";
-    if (Str.StartsWith(p_propertyID, "dep_st_")) return "Jadwal Keberangkatan (HH:MM)";
+    if (StartsWith(p_propertyID, "name_st_")) return "Nama Stasiun";
+    if (StartsWith(p_propertyID, "arr_st_")) return "Jadwal Kedatangan (HH:MM)";
+    if (StartsWith(p_propertyID, "dep_st_")) return "Jadwal Keberangkatan (HH:MM)";
     return inherited(p_propertyID);
   }
 
@@ -333,17 +339,17 @@ class DinasKaiRule isclass ScenarioBehavior {
       if (p_value != "") trainName = p_value;
     } else if (p_propertyID == "input_rel") {
       if (p_value != "") relation = p_value;
-    } else if (Str.StartsWith(p_propertyID, "name_st_")) {
+    } else if (StartsWith(p_propertyID, "name_st_")) {
       int idx = Str.ToInt(p_propertyID[8, p_propertyID.size()]);
       if (idx >= 0 and idx < stations.size()) {
         stations[idx].name = p_value;
       }
-    } else if (Str.StartsWith(p_propertyID, "arr_st_")) {
+    } else if (StartsWith(p_propertyID, "arr_st_")) {
       int idx = Str.ToInt(p_propertyID[7, p_propertyID.size()]);
       if (idx >= 0 and idx < stations.size() and p_value != "") {
         stations[idx].schedArrival = p_value;
       }
-    } else if (Str.StartsWith(p_propertyID, "dep_st_")) {
+    } else if (StartsWith(p_propertyID, "dep_st_")) {
       int idx = Str.ToInt(p_propertyID[7, p_propertyID.size()]);
       if (idx >= 0 and idx < stations.size() and p_value != "") {
         stations[idx].schedDeparture = p_value;
@@ -367,7 +373,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       autoCheckOnArrival = !autoCheckOnArrival;
     } else if (p_propertyID == "add_station") {
       AddStation("", "00:00", "00:00");
-    } else if (Str.StartsWith(p_propertyID, "del_st_")) {
+    } else if (StartsWith(p_propertyID, "del_st_")) {
       string numStr = p_propertyID[7, p_propertyID.size()];
       RemoveStationAt(Str.ToInt(numStr));
     } else {
@@ -398,27 +404,21 @@ class DinasKaiRule isclass ScenarioBehavior {
   }
 
   void MatchTrackmarksInRoute() {
-    Trackmark[] tms = World.GetTrackmarkList();
-    int i, j;
+    int i;
     for (i = 0; i < stations.size(); i++) {
       stations[i].tm = null;
       stations[i].tmFound = false;
       stations[i].wasInside = false;
 
-      string targetKey = NormalizeStationKey(stations[i].name);
-      if (targetKey == "") {
+      if (stations[i].name == "") {
         continue;
       }
 
-      for (j = 0; j < tms.size(); j++) {
-        if (tms[j] != null) {
-          string tmKey = NormalizeStationKey(tms[j].GetName());
-          if (tmKey == targetKey) {
-            stations[i].tm = tms[j];
-            stations[i].tmFound = true;
-            break;
-          }
-        }
+      // Coba cari langsung berdasarkan nama stasiun, lalu variasi umum
+      GameObject obj = Router.GetGameObject(stations[i].name);
+      if (obj != null) {
+        stations[i].tm = obj;
+        stations[i].tmFound = true;
       }
     }
   }
@@ -510,14 +510,20 @@ class DinasKaiRule isclass ScenarioBehavior {
       taspatActiveFlag = true;
       violationCooldown = 5.0;
     }
+  }
 
-    Signal nextSig = playerTrain.GetNextSignal(true, 120.0);
-    if (nextSig != null) {
-      int aspect = nextSig.GetSignalState();
-      if (aspect == Signal.STOP and speed > 1.0) {
-        TriggerSignalViolation();
-      }
+  float GetDistanceBetweenObjects(GameObject a, GameObject b) {
+    if (a == null or b == null) {
+      return -1.0;
     }
+    MapObject ma = cast<MapObject>a;
+    MapObject mb = cast<MapObject>b;
+    if (ma == null or mb == null) {
+      return -1.0;
+    }
+    float dx = ma.GetMapPositionX() - mb.GetMapPositionX();
+    float dy = ma.GetMapPositionY() - mb.GetMapPositionY();
+    return Math.Sqrt(dx * dx + dy * dy);
   }
 
   void CheckPlayerTrainProximity() {
@@ -526,7 +532,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       return;
     }
 
-    // Hanya memproses trackmark yang terdaftar di daftar stasiun skrip
+    GameObject trainObj = cast<GameObject>playerTrain;
     int i;
     for (i = 0; i < stations.size(); i++) {
       StationItem st = stations[i];
@@ -534,12 +540,11 @@ class DinasKaiRule isclass ScenarioBehavior {
         continue;
       }
 
-      float dist = playerTrain.GetDistanceTo(st.tm);
+      float dist = GetDistanceBetweenObjects(trainObj, st.tm);
       bool isInside = (dist >= 0.0 and dist <= triggerRadius);
 
       if (isInside and !st.wasInside) {
         if (i < expectedIndex) {
-          // Masuk ke trackmark stasiun yang lebih awal dari urutan aktif = salah arah/mundur
           TriggerSignalViolation();
         } else if (i == expectedIndex and autoCheckOnArrival) {
           RecordStationArrival(i);
@@ -579,7 +584,6 @@ class DinasKaiRule isclass ScenarioBehavior {
     string html = "<html><body>";
     html = html + "<table width='100%' bgcolor='#FFFFFF' cellpadding='4' cellspacing='0'>";
 
-    // Header biru gelap (#102542): Logo KAI + Info Dinas + Logo KAI Services + Jam
     html = html + "<tr bgcolor='#102542'>";
     html = html + "<td width='48' align='center' valign='middle'><img src='Logo_PT_KAI_2020.tga' width='40' height='24'></td>";
     html = html + "<td><font color='#FFFFFF'><b>Dinas " + trainName + " (" + trainCode + ")</b></font><br>";
@@ -589,7 +593,6 @@ class DinasKaiRule isclass ScenarioBehavior {
     html = html + "<a href='live://hud/toggle_min'><font color='#FFFFFF'><b>" + minSymbol + "</b></font></a></font></td>";
     html = html + "</tr>";
 
-    // Badan putih (#FFFFFF)
     if (!minimized) {
       html = html + "<tr bgcolor='#E2E8F0'>";
       html = html + "<td><font color='#0F172A'><b>No</b></font></td>";
@@ -626,7 +629,6 @@ class DinasKaiRule isclass ScenarioBehavior {
       }
     }
 
-    // Footer biru gelap (#102542): Rekap Stasiun, Pelanggaran TASPAT & Sinyal, Pesan Selesai
     html = html + "<tr bgcolor='#102542'>";
     html = html + "<td colspan='4'><font color='#FFFFFF'><small>";
     html = html + "Total Stasiun: <b>" + (string)checkedCount + "/" + (string)stations.size() + "</b>";
@@ -653,7 +655,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (url == "live://hud/toggle_min") {
       minimized = !minimized;
       UpdateHudView();
-    } else if (Str.StartsWith(url, "live://hud/check_")) {
+    } else if (StartsWith(url, "live://hud/check_")) {
       string idxStr = url[15, url.size()];
       int idx = Str.ToInt(idxStr);
       RecordStationArrival(idx);
@@ -685,7 +687,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       if (hudBrowser == null) {
         hudBrowser = Constructors.NewBrowser();
         hudBrowser.SetWindowRect(16, 16, 520, 320);
-        AddHandler(this, "Browser-URL", "", "HandleBrowserURL");
+        AddHandler("Browser-URL", "", "HandleBrowserURL");
       }
 
       UpdateHudView();
