@@ -381,8 +381,9 @@ class DinasKaiRule isclass ScenarioBehavior {
     RefreshValidation();
   }
 
-  string NormalizeStationKey(string raw) {
-    string s = Str.ToLower(raw);
+    string NormalizeStationKey(string raw) {
+    string s = raw;
+    Str.ToLower(s);
     string cleaned = "";
     bool prevSpace = false;
     int i;
@@ -400,6 +401,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     }
     return cleaned;
   }
+
 
   void MatchTrackmarksInRoute() {
     int i;
