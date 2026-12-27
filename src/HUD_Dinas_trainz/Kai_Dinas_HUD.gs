@@ -4,13 +4,12 @@
 
 include "ScenarioBehavior.gs"
 include "World.gs"
-include "Router.gs"
 include "MapObject.gs"
-include "GameObject.gs"
 include "Train.gs"
 include "Signal.gs"
 include "Browser.gs"
 include "Soup.gs"
+
 
 class StationItem {
   public string name = "";
