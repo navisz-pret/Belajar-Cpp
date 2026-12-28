@@ -381,7 +381,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     RefreshValidation();
   }
 
-    string NormalizeStationKey(string raw) {
+  string NormalizeStationKey(string raw) {
     string s = raw;
     Str.ToLower(s);
     string cleaned = "";
@@ -401,7 +401,6 @@ class DinasKaiRule isclass ScenarioBehavior {
     }
     return cleaned;
   }
-
 
   void MatchTrackmarksInRoute() {
     int i;
@@ -428,11 +427,74 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (frac < 0.0f) {
       frac = frac + 1.0f;
     }
+    if (frac >= 1.0f) {
+      frac = frac - 1.0f;
+    }
     return frac;
   }
 
+  string DigitToStr(int d) {
+    if (d == 0) return "0";
+    if (d == 1) return "1";
+    if (d == 2) return "2";
+    if (d == 3) return "3";
+    if (d == 4) return "4";
+    if (d == 5) return "5";
+    if (d == 6) return "6";
+    if (d == 7) return "7";
+    if (d == 8) return "8";
+    return "9";
+  }
+
+  string FormatTwoDigits(int val) {
+    if (val < 0) val = 0;
+    if (val > 99) val = val % 100;
+    int tens = val / 10;
+    int ones = val - (tens * 10);
+    return DigitToStr(tens) + DigitToStr(ones);
+  }
+
   string GetSessionClockHHMM() {
-    return "08:00";
+    float frac = GetSessionTimeFraction();
+    int totalMinutes = (int)(frac * 1440.0f);
+    if (totalMinutes < 0) totalMinutes = 0;
+    if (totalMinutes >= 1440) totalMinutes = totalMinutes % 1440;
+
+    int hh = totalMinutes / 60;
+    int mm = totalMinutes - (hh * 60);
+    return FormatTwoDigits(hh) + ":" + FormatTwoDigits(mm);
+  }
+
+  void SyncExpectedIndex() {
+    if (stations.size() == 0) {
+      expectedIndex = 0;
+      return;
+    }
+    int i;
+    for (i = 0; i < stations.size(); i++) {
+      if (!stations[i].checked) {
+        expectedIndex = i;
+        return;
+      }
+    }
+    expectedIndex = stations.size() - 1;
+  }
+
+  void ToggleStationCheck(int idx) {
+    if (idx < 0 or idx >= stations.size()) {
+      return;
+    }
+    if (stations[idx].checked) {
+      stations[idx].checked = false;
+      stations[idx].actualArrival = "--:--";
+      stations[idx].actualDeparture = "--:--";
+    } else {
+      string nowClock = GetSessionClockHHMM();
+      stations[idx].checked = true;
+      stations[idx].actualArrival = nowClock;
+      stations[idx].actualDeparture = nowClock;
+    }
+    SyncExpectedIndex();
   }
 
   void RecordStationArrival(int idx) {
@@ -444,6 +506,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       stations[idx].checked = true;
       stations[idx].actualArrival = nowClock;
       stations[idx].actualDeparture = nowClock;
+      SyncExpectedIndex();
     }
   }
 
@@ -524,9 +587,6 @@ class DinasKaiRule isclass ScenarioBehavior {
           TriggerSignalViolation();
         } else if (i == expectedIndex and autoCheckOnArrival) {
           RecordStationArrival(i);
-          if (expectedIndex < stations.size() - 1) {
-            expectedIndex++;
-          }
         }
       } else if (!isInside and st.wasInside and st.checked) {
         RecordStationDeparture(i);
@@ -561,11 +621,11 @@ class DinasKaiRule isclass ScenarioBehavior {
     html = html + "<table width='100%' bgcolor='#FFFFFF' cellpadding='4' cellspacing='0'>";
 
     html = html + "<tr bgcolor='#102542'>";
-    html = html + "<td width='48' align='center' valign='middle'><img src='Logo_PT_KAI_2020.tga' width='40' height='24'></td>";
+    html = html + "<td width='66' align='center' valign='middle'><img src='Logo_PT_KAI_2020.tga' width='60' height='25'></td>";
     html = html + "<td><font color='#FFFFFF'><b>Dinas " + trainName + " (" + trainCode + ")</b></font><br>";
     html = html + "<font color='#CBD5E1'><small>Relasi: " + relation + "</small></font></td>";
-    html = html + "<td width='48' align='center' valign='middle'><img src='Logo_KAI_Services.tga' width='40' height='24'></td>";
-    html = html + "<td width='92' align='right' valign='middle'><font color='#FFFFFF'><small><b>pukul: " + GetSessionClockHHMM() + "</b></small> ";
+    html = html + "<td width='66' align='center' valign='middle'><img src='Logo_KAI_Services.tga' width='60' height='25'></td>";
+    html = html + "<td width='115' align='right' valign='middle'><font color='#FFFFFF'><small><b>pukul: " + GetSessionClockHHMM() + "</b></small> ";
     html = html + "<a href='live://hud/toggle_min'><font color='#FFFFFF'><b>" + minSymbol + "</b></font></a></font></td>";
     html = html + "</tr>";
 
@@ -590,7 +650,7 @@ class DinasKaiRule isclass ScenarioBehavior {
         if (hasAnyViolation) {
           ketText = "<font color='#B91C1C'><b>[x] Pelanggaran</b></font>";
         } else if (st.checked) {
-          ketText = "<font color='#15803D'><b>[v] Aman</b></font>";
+          ketText = "<a href='live://hud/check_" + (string)i + "'><font color='#15803D'><b>[v] Aman</b></font></a>";
         } else {
           ketText = "<a href='live://hud/check_" + (string)i + "'><font color='#102542'><b>[ ] Ceklis</b></font></a>";
         }
@@ -606,7 +666,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     }
 
     html = html + "<tr bgcolor='#102542'>";
-    html = html + "<td colspan='4'><font color='#FFFFFF'><small>";
+    html = html + "<td colspan='5'><font color='#FFFFFF'><small>";
     html = html + "Total Stasiun: <b>" + (string)checkedCount + "/" + (string)stations.size() + "</b>";
     html = html + " | Pelanggaran TASPAT: <b>" + (string)taspatViolations + "</b>";
     html = html + " | Pelanggaran Sinyal: <b>" + (string)signalViolations + "</b>";
@@ -634,10 +694,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     } else if (StartsWith(url, "live://hud/check_")) {
       string idxStr = url[15, url.size()];
       int idx = Str.ToInt(idxStr);
-      RecordStationArrival(idx);
-      if (idx >= expectedIndex and idx < stations.size() - 1) {
-        expectedIndex = idx + 1;
-      }
+      ToggleStationCheck(idx);
       UpdateHudView();
     }
   }
@@ -662,7 +719,7 @@ class DinasKaiRule isclass ScenarioBehavior {
 
       if (hudBrowser == null) {
         hudBrowser = Constructors.NewBrowser();
-        hudBrowser.SetWindowRect(16, 16, 520, 320);
+        hudBrowser.SetWindowRect(16, 16, 660, 360);
         AddHandler(me, "Browser-URL", "", "HandleBrowserURL");
       }
 
