@@ -402,6 +402,46 @@ class DinasKaiRule isclass ScenarioBehavior {
     return cleaned;
   }
 
+  GameObject FindTrackmarkObject(string rawName) {
+    if (rawName == "") {
+      return null;
+    }
+
+    GameObject directObj = Router.GetGameObject(rawName);
+    if (directObj != null) {
+      return directObj;
+    }
+
+    string targetNorm = NormalizeStationKey(rawName);
+    string[] candidates = new string[4];
+    candidates[0] = targetNorm;
+
+    string underscoreName = "";
+    int i;
+    for (i = 0; i < targetNorm.size(); i++) {
+      string ch = targetNorm[i, i + 1];
+      if (ch == " ") {
+        underscoreName = underscoreName + "_";
+      } else {
+        underscoreName = underscoreName + ch;
+      }
+    }
+    candidates[1] = underscoreName;
+    candidates[2] = "tm_" + underscoreName;
+    candidates[3] = "trackmark_" + underscoreName;
+
+    for (i = 0; i < candidates.size(); i++) {
+      if (candidates[i] != "") {
+        GameObject candObj = Router.GetGameObject(candidates[i]);
+        if (candObj != null) {
+          return candObj;
+        }
+      }
+    }
+
+    return null;
+  }
+
   void MatchTrackmarksInRoute() {
     int i;
     for (i = 0; i < stations.size(); i++) {
@@ -413,7 +453,7 @@ class DinasKaiRule isclass ScenarioBehavior {
         continue;
       }
 
-      GameObject obj = Router.GetGameObject(stations[i].name);
+      GameObject obj = FindTrackmarkObject(stations[i].name);
       if (obj != null) {
         stations[i].tm = obj;
         stations[i].tmFound = true;
@@ -423,14 +463,29 @@ class DinasKaiRule isclass ScenarioBehavior {
 
   float GetSessionTimeFraction() {
     float rawTime = World.GetGameTime();
-    float frac = rawTime - (float)((int)rawTime);
-    if (frac < 0.0f) {
-      frac = frac + 1.0f;
+    if (rawTime < 0.0f) {
+      rawTime = 0.0f;
     }
-    if (frac >= 1.0f) {
-      frac = frac - 1.0f;
+
+    float dayFraction = 0.0f;
+    if (rawTime <= 1.0f) {
+      dayFraction = rawTime;
+    } else if (rawTime <= 24.0f) {
+      dayFraction = rawTime / 24.0f;
+    } else {
+      float daySeconds = 86400.0f;
+      float remSec = rawTime - ((float)((int)(rawTime / daySeconds)) * daySeconds);
+      dayFraction = remSec / daySeconds;
     }
-    return frac;
+
+    dayFraction = dayFraction - (float)((int)dayFraction);
+    if (dayFraction < 0.0f) {
+      dayFraction = dayFraction + 1.0f;
+    }
+    if (dayFraction >= 1.0f) {
+      dayFraction = dayFraction - 1.0f;
+    }
+    return dayFraction;
   }
 
   string DigitToStr(int d) {
@@ -618,14 +673,14 @@ class DinasKaiRule isclass ScenarioBehavior {
     }
 
     string html = "<html><body>";
-    html = html + "<table width='100%' bgcolor='#FFFFFF' cellpadding='4' cellspacing='0'>";
+    html = html + "<table width='100%' bgcolor='#FFFFFF' cellpadding='5' cellspacing='0'>";
 
     html = html + "<tr bgcolor='#102542'>";
-    html = html + "<td width='66' align='center' valign='middle'><img src='Logo_PT_KAI_2020.tga' width='60' height='25'></td>";
+    html = html + "<td width='92' align='center' valign='middle'><img src='Logo_PT_KAI_2020.tga' width='84' height='36'></td>";
     html = html + "<td><font color='#FFFFFF'><b>Dinas " + trainName + " (" + trainCode + ")</b></font><br>";
     html = html + "<font color='#CBD5E1'><small>Relasi: " + relation + "</small></font></td>";
-    html = html + "<td width='66' align='center' valign='middle'><img src='Logo_KAI_Services.tga' width='60' height='25'></td>";
-    html = html + "<td width='115' align='right' valign='middle'><font color='#FFFFFF'><small><b>pukul: " + GetSessionClockHHMM() + "</b></small> ";
+    html = html + "<td width='92' align='center' valign='middle'><img src='Logo_KAI_Services.tga' width='84' height='36'></td>";
+    html = html + "<td width='125' align='right' valign='middle'><font color='#FFFFFF'><small><b>pukul: " + GetSessionClockHHMM() + "</b></small> ";
     html = html + "<a href='live://hud/toggle_min'><font color='#FFFFFF'><b>" + minSymbol + "</b></font></a></font></td>";
     html = html + "</tr>";
 
@@ -647,10 +702,10 @@ class DinasKaiRule isclass ScenarioBehavior {
         }
 
         string ketText = "";
-        if (hasAnyViolation) {
-          ketText = "<font color='#B91C1C'><b>[x] Pelanggaran</b></font>";
-        } else if (st.checked) {
+        if (st.checked) {
           ketText = "<a href='live://hud/check_" + (string)i + "'><font color='#15803D'><b>[v] Aman</b></font></a>";
+        } else if (hasAnyViolation) {
+          ketText = "<a href='live://hud/check_" + (string)i + "'><font color='#B91C1C'><b>[x] Pelanggaran</b></font></a>";
         } else {
           ketText = "<a href='live://hud/check_" + (string)i + "'><font color='#102542'><b>[ ] Ceklis</b></font></a>";
         }
@@ -692,7 +747,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       minimized = !minimized;
       UpdateHudView();
     } else if (StartsWith(url, "live://hud/check_")) {
-      string idxStr = url[15, url.size()];
+      string idxStr = url[17, url.size()];
       int idx = Str.ToInt(idxStr);
       ToggleStationCheck(idx);
       UpdateHudView();
@@ -719,7 +774,7 @@ class DinasKaiRule isclass ScenarioBehavior {
 
       if (hudBrowser == null) {
         hudBrowser = Constructors.NewBrowser();
-        hudBrowser.SetWindowRect(16, 16, 660, 360);
+        hudBrowser.SetWindowRect(16, 16, 780, 440);
         AddHandler(me, "Browser-URL", "", "HandleBrowserURL");
       }
 
