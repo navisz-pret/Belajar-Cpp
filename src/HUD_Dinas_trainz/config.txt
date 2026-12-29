@@ -1,6 +1,6 @@
 kuid                      <kuid:1121272:1001>
 kind                      "behavior"
-username                  "Dinas KAI Custom HUD"
+username                  "Dinas KAI Customic Rule"
 trainz-build              2.9
 script                    "Kai_Dinas_HUD.gs"
 class                     "DinasKaiRule"
