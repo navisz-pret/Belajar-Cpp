@@ -1,5 +1,5 @@
 // =====================================================================
-// Dinas_kai.gs - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
+// Kai_Dinas_HUD.gs (v3) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
 // =====================================================================
 
 include "ScenarioBehavior.gs"
@@ -31,7 +31,12 @@ class DinasKaiRule isclass ScenarioBehavior {
   string trainName = "Dinas KA";
   string relation = "Gambir - Manggarai";
 
-  bool minimized = false;
+  bool minimized = true;   // mulai dalam mode kecil
+  int viewIndex = -1;      // stasiun di mode kecil, -1 = otomatis
+  bool handlerAdded = false;
+  string hudVersion = "v3";
+  int hudLeft = 8;
+  int hudTop = 70;
   bool autoCheckOnArrival = true;
   bool monitorReverse = true;
   float triggerRadius = 100.0f;
@@ -54,8 +59,8 @@ class DinasKaiRule isclass ScenarioBehavior {
   // Sesuaikan nama file dan ukuran logo di sini
   string logoLeft = "Logo_PT_KAI_2020.png";
   string logoRight = "Logo_KAI_Services.png";
-  int logoWidth = 71;
-  int logoHeight = 30;
+  int logoWidth = 47;
+  int logoHeight = 20;
 
   string[] codePresets = new string[4];
   string[] namePresets = new string[4];
@@ -250,6 +255,8 @@ class DinasKaiRule isclass ScenarioBehavior {
         if (realDep != "") stations[i].actualDeparture = realDep;
       }
     }
+    viewIndex = -1;
+    if (isDriving) MatchTrackmarksInRoute();
     RefreshValidation();
   }
 
@@ -611,6 +618,7 @@ class DinasKaiRule isclass ScenarioBehavior {
         // Tiba dicatat hanya bila kereta datang lalu berhenti
         if (isStopped and autoCheckOnArrival and !st.startedHere and !st.checked and !st.autoBlocked) {
           RecordStationArrival(i);
+          viewIndex = -1;
         }
       } else if (st.wasInside) {
         // Meninggalkan radius = berangkat
@@ -622,6 +630,7 @@ class DinasKaiRule isclass ScenarioBehavior {
         }
         st.startedHere = false;
         st.autoBlocked = false;
+        viewIndex = -1;
       }
 
       st.wasInside = isInside;
@@ -640,94 +649,116 @@ class DinasKaiRule isclass ScenarioBehavior {
     return total;
   }
 
-  string BuildHudHTML() {
-    int checkedCount = CountCheckedStations();
-    bool finishedAll = (stations.size() > 0 and checkedCount >= stations.size());
-
-    string minSymbol = "[-]";
-    if (minimized) {
-      minSymbol = "[+]";
+  int GetViewIndex() {
+    if (viewIndex >= 0 and viewIndex < stations.size()) return viewIndex;
+    int i;
+    for (i = 0; i < stations.size(); i++) {
+      if (stations[i].wasInside) return i;
     }
-
-    string html = "<html><body>";
-    html = html + "<table width='100%' bgcolor='#FFFFFF' cellpadding='8' cellspacing='0'>";
-
-    html = html + "<tr bgcolor='#102542'>";
-    html = html + "<td width='92' align='center' valign='center' bgcolor='#FFFFFF'><img src='" + logoLeft + "' width='" + (string)logoWidth + "' height='" + (string)logoHeight + "'></td>";
-    html = html + "<td><font size='5' color='#FFFFFF'><b>Dinas " + trainName + " (" + trainCode + ")</b></font><br>";
-    html = html + "<font size='5' color='#CBD5E1'>Relasi: " + relation + "</font></td>";
-    html = html + "<td width='92' align='center' valign='center' bgcolor='#FFFFFF'><img src='" + logoRight + "' width='" + (string)logoWidth + "' height='" + (string)logoHeight + "'></td>";
-    html = html + "<td width='125' align='right' valign='center'><font size='5' color='#FFFFFF'><b>pukul: " + GetSessionClockHHMM() + "</b> ";
-    html = html + "<a href='live://hud/toggle_min'><font size='5' color='#FFFFFF'><b>" + minSymbol + "</b></font></a></font></td>";
-    html = html + "</tr>";
-
-    if (!minimized) {
-      html = html + "<tr bgcolor='#E2E8F0'>";
-      html = html + "<td><font size='5' color='#0F172A'><b>No</b></font></td>";
-      html = html + "<td><font size='5' color='#0F172A'><b>Nama stasiun pemberhentian</b></font></td>";
-      html = html + "<td><font size='5' color='#0F172A'><b>Keberangkatan</b></font></td>";
-      html = html + "<td><font size='5' color='#0F172A'><b>Kedatangan</b></font></td>";
-      html = html + "<td><font size='5' color='#0F172A'><b>Keterangan</b></font></td>";
-      html = html + "</tr>";
-
-      int i;
-      for (i = 0; i < stations.size(); i++) {
-        StationItem st = stations[i];
-        string tmTag = " <font size='5' color='#B45309'>(no-TM)</font>";
-        if (st.tmFound) {
-          tmTag = "";
-        }
-
-        string ketText = "";
-        if (st.checked) {
-          ketText = "<a href='live://hud/check_" + (string)i + "'><font size='5' color='#15803D'><b>[v] Aman</b></font></a>";
-        } else {
-          ketText = "<a href='live://hud/check_" + (string)i + "'><font size='5' color='#102542'><b>[ ] Ceklis</b></font></a>";
-        }
-
-        html = html + "<tr bgcolor='#FFFFFF'>";
-        html = html + "<td><font size='5' color='#0F172A'>" + (string)(i + 1) + "</font></td>";
-        html = html + "<td><font size='5' color='#0F172A'><b>" + st.name + "</b></font>" + tmTag + "</td>";
-        html = html + "<td><font size='5' color='#334155'>" + st.actualDeparture + "</font></td>";
-        html = html + "<td><font size='5' color='#334155'>" + st.actualArrival + "</font></td>";
-        html = html + "<td>" + ketText + "</td>";
-        html = html + "</tr>";
-      }
+    for (i = 0; i < stations.size(); i++) {
+      if (!stations[i].checked) return i;
     }
+    return stations.size() - 1;
+  }
 
-    html = html + "<tr bgcolor='#102542'>";
-    html = html + "<td colspan='5'><font size='5' color='#FFFFFF'>";
-    html = html + "Total Stasiun: <b>" + (string)checkedCount + "/" + (string)stations.size() + "</b>";
-    html = html + " | Pelanggaran TASPAT: <b>" + (string)taspatViolations + "</b>";
-    html = html + " | Pelanggaran Sinyal: <b>" + (string)signalViolations + "</b>";
-    if (finishedAll) {
-      html = html + "<br><b>Dinas selesai, selamat beristirahat saat sudah mencapai stasiun akhir.</b>";
+  string Link(string cmd, string label, string color) {
+    return "<a href='live://hud/" + cmd + "'><font color='" + color + "'><b>" + label + "</b></font></a>";
+  }
+
+  string CheckLink(int idx) {
+    if (stations[idx].checked) return Link("check_" + (string)idx, "[v] AMAN (batal)", "#15803D");
+    return Link("check_" + (string)idx, "[ &nbsp; ] CEKLIS", "#102542");
+  }
+
+  string Logo(string file) {
+    return "<td width='55' align='center' valign='center' bgcolor='#FFFFFF'><img src='" + file + "' width='" + (string)logoWidth + "' height='" + (string)logoHeight + "'></td>";
+  }
+
+  // Mode kecil: satu stasiun, tidak menghalangi pandangan
+  string BuildCompactHTML() {
+    int idx = GetViewIndex();
+    StationItem st = stations[idx];
+    string tmTag = "";
+    if (!st.tmFound) tmTag = " <font color='#B45309'>(no-TM)</font>";
+
+    string html = "<html><body><table width='360' cellpadding='3' cellspacing='0'>";
+    html = html + "<tr bgcolor='#102542'>" + Logo(logoLeft);
+    html = html + "<td width='190' valign='center'><font color='#FFFFFF'><b>" + GetSessionClockHHMM() + " &nbsp; " + trainCode + "</b> " + hudVersion + "</font></td>";
+    html = html + Logo(logoRight);
+    html = html + "<td width='60' align='right' valign='center'>" + Link("toggle_min", "[ + ]", "#FFFFFF") + "</td></tr></table>";
+
+    html = html + "<table width='360' cellpadding='3' cellspacing='0'>";
+    html = html + "<tr bgcolor='#FFFFFF'>";
+    html = html + "<td width='40'>" + Link("prev", "[ &lt; ]", "#102542") + "</td>";
+    html = html + "<td width='280' align='center'><font color='#0F172A'><b>" + (string)(idx + 1) + ". " + st.name + "</b></font>" + tmTag + "</td>";
+    html = html + "<td width='40' align='right'>" + Link("next", "[ &gt; ]", "#102542") + "</td></tr></table>";
+
+    html = html + "<table width='360' cellpadding='3' cellspacing='0'>";
+    html = html + "<tr bgcolor='#E2E8F0'>";
+    html = html + "<td width='200'><font color='#0F172A'>Tiba " + st.actualArrival + " | Brkt " + st.actualDeparture + "</font></td>";
+    html = html + "<td width='160' align='right'>" + CheckLink(idx) + "</td></tr></table></body></html>";
+    return html;
+  }
+
+  // Mode penuh: semua stasiun
+  string BuildFullHTML() {
+    string open = "<table width='620' cellpadding='4' cellspacing='0'>";
+    string html = "<html><body>" + open;
+    html = html + "<tr bgcolor='#102542'>" + Logo(logoLeft);
+    html = html + "<td width='430' valign='center'><font color='#FFFFFF'><b>Dinas " + trainName + " (" + trainCode + ") " + hudVersion + "</b><br>" + relation + " | " + GetSessionClockHHMM() + "</font></td>";
+    html = html + Logo(logoRight);
+    html = html + "<td width='60' align='right' valign='center'>" + Link("toggle_min", "[ - ]", "#FFFFFF") + "</td></tr></table>";
+
+    html = html + open + "<tr bgcolor='#E2E8F0'>";
+    html = html + "<td width='30'><font color='#0F172A'><b>No</b></font></td>";
+    html = html + "<td width='240'><font color='#0F172A'><b>Stasiun</b></font></td>";
+    html = html + "<td width='80'><font color='#0F172A'><b>Tiba</b></font></td>";
+    html = html + "<td width='90'><font color='#0F172A'><b>Berangkat</b></font></td>";
+    html = html + "<td width='180'><font color='#0F172A'><b>Keterangan</b></font></td></tr>";
+
+    int i;
+    for (i = 0; i < stations.size(); i++) {
+      StationItem st = stations[i];
+      string tmTag = "";
+      if (!st.tmFound) tmTag = " <font color='#B45309'>(no-TM)</font>";
+      html = html + "<tr height='34' bgcolor='#FFFFFF'>";
+      html = html + "<td width='30'><font color='#0F172A'>" + (string)(i + 1) + "</font></td>";
+      html = html + "<td width='240'><font color='#0F172A'><b>" + st.name + "</b></font>" + tmTag + "</td>";
+      html = html + "<td width='80'><font color='#334155'>" + st.actualArrival + "</font></td>";
+      html = html + "<td width='90'><font color='#334155'>" + st.actualDeparture + "</font></td>";
+      html = html + "<td width='180'>" + CheckLink(i) + "</td></tr>";
     }
-    html = html + "</font></td>";
-    html = html + "</tr>";
-
-    html = html + "</table></body></html>";
+    html = html + "</table>" + open + "<tr bgcolor='#102542'><td><font color='#FFFFFF'>";
+    html = html + "Stasiun " + (string)CountCheckedStations() + "/" + (string)stations.size();
+    html = html + " | TASPAT " + (string)taspatViolations + " | Sinyal " + (string)signalViolations;
+    if (CountCheckedStations() >= stations.size()) html = html + "<br><b>Dinas selesai.</b>";
+    html = html + "</font></td></tr></table></body></html>";
     return html;
   }
 
   // Muat ulang hanya bila isi berubah, agar sentuhan tombol tidak hilang
   void UpdateHudView() {
-    if (hudBrowser != null) {
-      string html = BuildHudHTML();
-      if (html != lastHtml) {
-        lastHtml = html;
-        hudBrowser.LoadHTMLString(GetAsset(), html);
-      }
+    if (hudBrowser == null or stations.size() == 0) return;
+    string html;
+    if (minimized) html = BuildCompactHTML();
+    else html = BuildFullHTML();
+    if (html != lastHtml) {
+      lastHtml = html;
+      hudBrowser.LoadHTMLString(GetAsset(), html);
     }
   }
 
   void ResizeHud() {
-    if (hudBrowser != null) {
-      int width = Interface.GetDisplayWidth() * 3 / 4;
-      int height = Interface.GetDisplayHeight() * 2 / 3;
-      if (minimized) height = 120;
-      hudBrowser.SetWindowRect(16, 16, 16 + width, 16 + height);
+    if (hudBrowser == null) return;
+    int width = 380;
+    int height = 120;
+    if (!minimized) {
+      width = 640;
+      height = 150 + stations.size() * 36;
+      int maxHeight = Interface.GetDisplayHeight() - hudTop - 20;
+      if (height > maxHeight) height = maxHeight;
     }
+    hudBrowser.SetWindowRect(hudLeft, hudTop, hudLeft + width, hudTop + height);
   }
 
   void HandleBrowserURL(Message msg) {
@@ -735,21 +766,35 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (url == "live://hud/toggle_min") {
       minimized = !minimized;
       ResizeHud();
-      UpdateHudView();
+    } else if (url == "live://hud/prev") {
+      viewIndex = GetViewIndex() - 1;
+      if (viewIndex < 0) viewIndex = stations.size() - 1;
+    } else if (url == "live://hud/next") {
+      viewIndex = (GetViewIndex() + 1) % stations.size();
     } else if (StartsWith(url, "live://hud/check_")) {
-      string idxStr = url[17, url.size()];
-      int idx = Str.ToInt(idxStr);
+      int idx = Str.ToInt(url[17, url.size()]);
       ToggleStationCheck(idx);
+      viewIndex = idx;   // tetap tampil agar bisa langsung dibatalkan
+    } else {
+      return;
+    }
+    lastHtml = "";
+    UpdateHudView();
+  }
+
+  // Jam/HUD dan deteksi dipisah: bila deteksi error, jam tetap jalan
+  thread void ClockLoop(int myId) {
+    while (isDriving and myId == loopId) {
       UpdateHudView();
+      Sleep(0.5f);
     }
   }
 
-  // myId mencegah loop lama tetap jalan setelah pause lalu lanjut
-  thread void DriveLoop(int myId) {
+  thread void DetectLoop(int myId) {
+    Sleep(1.0f);
     while (isDriving and myId == loopId) {
       CheckViolations();
       CheckPlayerTrainProximity();
-      UpdateHudView();
       Sleep(1.0f);
     }
   }
@@ -757,21 +802,23 @@ class DinasKaiRule isclass ScenarioBehavior {
   public void Pause(bool paused) {
     inherited(paused);
     if (!paused and !isDriving) {
-      if (HasEmptyStationName()) {
-        Interface.Exception("Dinas KAI HUD: Ada nama stasiun yang masih kosong!");
-      }
       isDriving = true;
-      MatchTrackmarksInRoute();
 
+      if (!handlerAdded) {
+        AddHandler(me, "Browser-URL", "", "HandleBrowserURL");
+        handlerAdded = true;
+      }
       if (hudBrowser == null) {
         hudBrowser = Constructors.NewBrowser();
+        hudBrowser.SetCloseEnabled(false);
         ResizeHud();
-        AddHandler(me, "Browser-URL", "", "HandleBrowserURL");
       }
 
-      UpdateHudView();
+      lastHtml = "";
       loopId++;
-      DriveLoop(loopId);
+      ClockLoop(loopId);
+      MatchTrackmarksInRoute();
+      DetectLoop(loopId);
     } else if (paused and isDriving) {
       isDriving = false;
     }
