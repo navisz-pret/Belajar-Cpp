@@ -1,5 +1,5 @@
 // =====================================================================
-// Kai_Dinas_HUD.gs (v3) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
+// Kai_Dinas_HUD.gs (v5) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
 // =====================================================================
 
 include "ScenarioBehavior.gs"
@@ -31,11 +31,13 @@ class DinasKaiRule isclass ScenarioBehavior {
   string trainName = "Dinas KA";
   string relation = "Gambir - Manggarai";
 
-  bool minimized = true;   // mulai dalam mode kecil
+  int viewMode = 0;        // 0 = tombol kecil, 1 = panel ringkas, 2 = semua stasiun
+  int openMode = 1;        // panel terakhir yang dibuka
   int viewIndex = -1;      // stasiun di mode kecil, -1 = otomatis
   bool handlerAdded = false;
   bool needRematch = false;
-  string hudVersion = "v3";
+  Train sniffedTrain = null; // kereta yang dipantau sinyal merahnya
+  string hudVersion = "v5";
   int hudLeft = 8;
   int hudTop = 70;
   bool autoCheckOnArrival = true;
@@ -282,7 +284,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     html = html + "<a href='live://property/input_rel'>[Ketik]</a> ";
     html = html + "<a href='live://property/cycle_rel'>[Preset]</a><br>";
 
-    html = html + "Batas kecepatan: <b>" + (string)GetMaxSpeedKmh() + " km/jam</b> ";
+    html = html + "Batas cadangan (bila rute tanpa batas): <b>" + (string)GetMaxSpeedKmh() + " km/jam</b> ";
     html = html + "<a href='live://property/input_speed'>[Ketik]</a><br>";
 
     html = html + "Status: <b>" + GetSessionStatusText() + "</b> | TASPAT: <b>" + (string)taspatViolations + "</b> | Sinyal: <b>" + (string)signalViolations + "</b><br>";
@@ -536,9 +538,19 @@ class DinasKaiRule isclass ScenarioBehavior {
   }
 
   float GetPlayerSpeed(Train playerTrain) {
-    float speed = playerTrain.GetVelocity();
+    float speed = playerTrain.GetTrainVelocity();
     if (speed < 0.0f) speed = -speed;
     return speed;
+  }
+
+  // Batas mengikuti rambu kecepatan di rute (m/s)
+  float GetActiveLimit() {
+    Train playerTrain = World.GetCurrentTrain();
+    if (playerTrain != null) {
+      float limit = playerTrain.GetSpeedLimit();
+      if (limit > 0.0f) return limit;
+    }
+    return maxAllowedSpeedMps;
   }
 
   void CheckViolations() {
@@ -552,20 +564,37 @@ class DinasKaiRule isclass ScenarioBehavior {
       return;
     }
 
-    if (monitorReverse and playerTrain.GetVelocity() < -0.5f) {
+    if (monitorReverse and playerTrain.GetTrainVelocity() < -0.5f) {
       TriggerSignalViolation();
     }
 
-    // Satu kali overspeed = satu pelanggaran, sampai kecepatan turun lagi
+    // Satu kali melewati batas = satu pelanggaran TASPAT.
+    // Toleransi 0,3 m/s (sekitar 1 km/jam) untuk pembulatan.
     float speed = GetPlayerSpeed(playerTrain);
-    if (speed > maxAllowedSpeedMps) {
+    float limit = GetActiveLimit();
+    if (speed > limit + 0.3f) {
       if (!taspatActiveFlag) {
         taspatViolations++;
         taspatActiveFlag = true;
       }
-    } else if (speed < maxAllowedSpeedMps - 1.0f) {
+    } else if (speed <= limit) {
       taspatActiveFlag = false;
     }
+  }
+
+  // Trainz mengirim pesan ini ke kereta saat melanggar sinyal merah
+  void HandleRedSignal(Message msg) {
+    if (isDriving) {
+      signalViolations++;
+    }
+  }
+
+  void WatchPlayerSignals() {
+    Train playerTrain = World.GetCurrentTrain();
+    if (playerTrain == sniffedTrain) return;
+    if (sniffedTrain != null) Sniff(sniffedTrain, "Signal", "Entered red signal", false);
+    sniffedTrain = playerTrain;
+    if (sniffedTrain != null) Sniff(sniffedTrain, "Signal", "Entered red signal", true);
   }
 
   // Cari gerbong kereta pemain di sepanjang rel, dua arah dari trackmark,
@@ -675,6 +704,12 @@ class DinasKaiRule isclass ScenarioBehavior {
     return "<td width='55' align='center' valign='center' bgcolor='#FFFFFF'><img src='" + file + "' width='" + (string)logoWidth + "' height='" + (string)logoHeight + "'></td>";
   }
 
+  string LimitText() {
+    string text = "TASPAT <b>" + (string)(int)(GetActiveLimit() * 3.6f + 0.5f) + " km/jam</b>";
+    if (taspatActiveFlag) text = text + " <font color='#F87171'><b>LEWAT!</b></font>";
+    return text;
+  }
+
   // Mode kecil: satu stasiun, tidak menghalangi pandangan
   string BuildCompactHTML() {
     int idx = GetViewIndex();
@@ -684,9 +719,9 @@ class DinasKaiRule isclass ScenarioBehavior {
 
     string html = "<html><body><table width='360' cellpadding='3' cellspacing='0'>";
     html = html + "<tr bgcolor='#102542'>" + Logo(logoLeft);
-    html = html + "<td width='190' valign='center'><font color='#FFFFFF'><b>" + GetSessionClockHHMM() + " &nbsp; " + trainCode + "</b> " + hudVersion + "</font></td>";
+    html = html + "<td width='150' valign='center'><font color='#FFFFFF'><b>" + GetSessionClockHHMM() + " &nbsp; " + trainCode + "</b> " + hudVersion + "<br>" + LimitText() + "</font></td>";
     html = html + Logo(logoRight);
-    html = html + "<td width='60' align='right' valign='center'>" + Link("toggle_min", "[ + ]", "#FFFFFF") + "</td></tr></table>";
+    html = html + "<td width='100' align='right' valign='top'>" + Link("full", "( + )", "#FFFFFF") + " &nbsp; " + Link("min", "( - )", "#FFFFFF") + "</td></tr></table>";
 
     html = html + "<table width='360' cellpadding='3' cellspacing='0'>";
     html = html + "<tr bgcolor='#FFFFFF'>";
@@ -706,9 +741,9 @@ class DinasKaiRule isclass ScenarioBehavior {
     string open = "<table width='620' cellpadding='4' cellspacing='0'>";
     string html = "<html><body>" + open;
     html = html + "<tr bgcolor='#102542'>" + Logo(logoLeft);
-    html = html + "<td width='430' valign='center'><font color='#FFFFFF'><b>Dinas " + trainName + " (" + trainCode + ") " + hudVersion + "</b><br>" + relation + " | " + GetSessionClockHHMM() + "</font></td>";
+    html = html + "<td width='410' valign='center'><font color='#FFFFFF'><b>Dinas " + trainName + " (" + trainCode + ") " + hudVersion + "</b><br>" + relation + " | " + GetSessionClockHHMM() + " | " + LimitText() + "</font></td>";
     html = html + Logo(logoRight);
-    html = html + "<td width='60' align='right' valign='center'>" + Link("toggle_min", "[ - ]", "#FFFFFF") + "</td></tr></table>";
+    html = html + "<td width='100' align='right' valign='top'>" + Link("compact", "( = )", "#FFFFFF") + " &nbsp; " + Link("min", "( - )", "#FFFFFF") + "</td></tr></table>";
 
     html = html + open + "<tr bgcolor='#E2E8F0'>";
     html = html + "<td width='30'><font color='#0F172A'><b>No</b></font></td>";
@@ -737,11 +772,21 @@ class DinasKaiRule isclass ScenarioBehavior {
     return html;
   }
 
+  // Diminimize: hanya tombol kecil untuk membuka lagi
+  string BuildMiniHTML() {
+    string html = "<html><body><table width='110' cellpadding='3' cellspacing='0'><tr bgcolor='#102542'>";
+    html = html + Logo(logoLeft);
+    html = html + "<td width='55' align='center' valign='center'>" + Link("open", "( + )", "#FFFFFF") + "</td>";
+    html = html + "</tr></table></body></html>";
+    return html;
+  }
+
   // Muat ulang hanya bila isi berubah, agar sentuhan tombol tidak hilang
   void UpdateHudView() {
     if (hudBrowser == null or stations.size() == 0) return;
     string html;
-    if (minimized) html = BuildCompactHTML();
+    if (viewMode == 0) html = BuildMiniHTML();
+    else if (viewMode == 1) html = BuildCompactHTML();
     else html = BuildFullHTML();
     if (html != lastHtml) {
       lastHtml = html;
@@ -751,9 +796,12 @@ class DinasKaiRule isclass ScenarioBehavior {
 
   void ResizeHud() {
     if (hudBrowser == null) return;
-    int width = 380;
-    int height = 120;
-    if (!minimized) {
+    int width = 130;
+    int height = 50;
+    if (viewMode == 1) {
+      width = 380;
+      height = 150;
+    } else if (viewMode == 2) {
       width = 640;
       height = 150 + stations.size() * 36;
       int maxHeight = Interface.GetDisplayHeight() - hudTop - 20;
@@ -764,8 +812,16 @@ class DinasKaiRule isclass ScenarioBehavior {
 
   void HandleBrowserURL(Message msg) {
     string url = msg.minor;
-    if (url == "live://hud/toggle_min") {
-      minimized = !minimized;
+    if (url == "live://hud/min") {
+      viewMode = 0;
+      ResizeHud();
+    } else if (url == "live://hud/open") {
+      viewMode = openMode;
+      ResizeHud();
+    } else if (url == "live://hud/compact" or url == "live://hud/full") {
+      openMode = 1;
+      if (url == "live://hud/full") openMode = 2;
+      viewMode = openMode;
       ResizeHud();
     } else if (url == "live://hud/prev") {
       viewIndex = GetViewIndex() - 1;
@@ -798,6 +854,7 @@ class DinasKaiRule isclass ScenarioBehavior {
         needRematch = false;
         MatchTrackmarksInRoute();
       }
+      WatchPlayerSignals();
       CheckViolations();
       CheckPlayerTrainProximity();
       Sleep(1.0f);
@@ -811,6 +868,7 @@ class DinasKaiRule isclass ScenarioBehavior {
 
       if (!handlerAdded) {
         AddHandler(me, "Browser-URL", "", "HandleBrowserURL");
+        AddHandler(me, "Signal", "Entered red signal", "HandleRedSignal");
         handlerAdded = true;
       }
       if (hudBrowser == null) {
