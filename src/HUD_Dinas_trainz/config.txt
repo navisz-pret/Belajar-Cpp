@@ -9,7 +9,7 @@ icon-texture              "kai_logo.png"
 string-table
 {
   rule_name               "Dinas KAI Custom HUD"
-  rule_desc               "HUD dinas kereta bertema putih-biru gelap dengan logo KAI, ceklis stasiun, dan deteksi Trackmark."
+  rule_desc               "Dinas KAI HUD adalah rule untuk memantau dinas kereta di Trainz. Menampilkan jam sesi, daftar stasiun pemberhentian, waktu tiba dan berangkat aktual, serta pelanggaran TASPAT dan sinyal. Tersedia tampilan ringkas, penuh, dan minimize, ceklis stasiun otomatis atau manual, dan teks informasi berjalan. Nama stasiun harus sama dengan nama trackmark di rute."
 }
 
 thumbnails
