@@ -34,6 +34,7 @@ class DinasKaiRule isclass ScenarioBehavior {
   bool minimized = true;   // mulai dalam mode kecil
   int viewIndex = -1;      // stasiun di mode kecil, -1 = otomatis
   bool handlerAdded = false;
+  bool needRematch = false;
   string hudVersion = "v3";
   int hudLeft = 8;
   int hudTop = 70;
@@ -256,7 +257,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       }
     }
     viewIndex = -1;
-    if (isDriving) MatchTrackmarksInRoute();
+    needRematch = true;   // dicocokkan ulang oleh DetectLoop
     RefreshValidation();
   }
 
@@ -793,6 +794,10 @@ class DinasKaiRule isclass ScenarioBehavior {
   thread void DetectLoop(int myId) {
     Sleep(1.0f);
     while (isDriving and myId == loopId) {
+      if (needRematch) {
+        needRematch = false;
+        MatchTrackmarksInRoute();
+      }
       CheckViolations();
       CheckPlayerTrainProximity();
       Sleep(1.0f);
