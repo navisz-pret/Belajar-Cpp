@@ -1,5 +1,5 @@
 // =====================================================================
-// Kai_Dinas_HUD.gs (v5) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
+// Kai_Dinas_HUD.gs (v7) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
 // =====================================================================
 
 include "ScenarioBehavior.gs"
@@ -36,8 +36,13 @@ class DinasKaiRule isclass ScenarioBehavior {
   int viewIndex = -1;      // stasiun di mode kecil, -1 = otomatis
   bool handlerAdded = false;
   bool needRematch = false;
+  bool signalFacing = true;      // balik lewat menu bila arah sinyal terbaca salah
+  Signal watchedSignal = null;   // sinyal terdekat di depan loko
+  bool watchedRed = false;
+  float watchedDistance = 0.0f;
+  string signalInfo = "-";
   Train sniffedTrain = null; // kereta yang dipantau sinyal merahnya
-  string hudVersion = "v5";
+  string hudVersion = "v7";
   int hudLeft = 8;
   int hudTop = 70;
   bool autoCheckOnArrival = true;
@@ -204,6 +209,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     soup.SetNamedTag("relation", relation);
     soup.SetNamedTag("auto_check", BoolToInt(autoCheckOnArrival));
     soup.SetNamedTag("monitor_reverse", BoolToInt(monitorReverse));
+    soup.SetNamedTag("signal_facing", BoolToInt(signalFacing));
     soup.SetNamedTag("max_speed_mps", maxAllowedSpeedMps);
     soup.SetNamedTag("taspat_count", taspatViolations);
     soup.SetNamedTag("signal_count", signalViolations);
@@ -237,6 +243,7 @@ class DinasKaiRule isclass ScenarioBehavior {
 
     autoCheckOnArrival = (soup.GetNamedTagAsInt("auto_check", 1) == 1);
     monitorReverse = (soup.GetNamedTagAsInt("monitor_reverse", 1) == 1);
+    signalFacing = (soup.GetNamedTagAsInt("signal_facing", 1) == 1);
     maxAllowedSpeedMps = soup.GetNamedTagAsFloat("max_speed_mps", 25.0f);
     taspatViolations = soup.GetNamedTagAsInt("taspat_count", 0);
     signalViolations = soup.GetNamedTagAsInt("signal_count", 0);
@@ -290,6 +297,9 @@ class DinasKaiRule isclass ScenarioBehavior {
     html = html + "Status: <b>" + GetSessionStatusText() + "</b> | TASPAT: <b>" + (string)taspatViolations + "</b> | Sinyal: <b>" + (string)signalViolations + "</b><br>";
     html = html + "<a href='live://property/toggle_auto'>[Auto-Ceklis: " + autoText + "]</a> ";
     html = html + "<a href='live://property/toggle_reverse'>[Pantau Mundur: " + reverseText + "]</a><br>";
+    string facingText = "Normal";
+    if (!signalFacing) facingText = "Terbalik";
+    html = html + "<a href='live://property/toggle_facing'>[Arah Sinyal: " + facingText + "]</a><br>";
     html = html + "<a href='live://property/add_station'>[+ Tambah Stasiun]</a> ";
     html = html + "<a href='live://property/reset_progress'>[Reset Progres]</a><br><br>";
 
@@ -333,6 +343,7 @@ class DinasKaiRule isclass ScenarioBehavior {
         p_propertyID == "cycle_rel" or
         p_propertyID == "toggle_auto" or
         p_propertyID == "toggle_reverse" or
+        p_propertyID == "toggle_facing" or
         p_propertyID == "add_station" or
         p_propertyID == "reset_progress" or
         StartsWith(p_propertyID, "del_st_")) {
@@ -384,6 +395,9 @@ class DinasKaiRule isclass ScenarioBehavior {
       autoCheckOnArrival = !autoCheckOnArrival;
     } else if (p_propertyID == "toggle_reverse") {
       monitorReverse = !monitorReverse;
+    } else if (p_propertyID == "toggle_facing") {
+      signalFacing = !signalFacing;
+      watchedSignal = null;
     } else if (p_propertyID == "add_station") {
       AddStation("");
     } else if (p_propertyID == "reset_progress") {
@@ -585,7 +599,14 @@ class DinasKaiRule isclass ScenarioBehavior {
   // Trainz mengirim pesan ini ke kereta saat melanggar sinyal merah
   void HandleRedSignal(Message msg) {
     if (isDriving) {
-      signalViolations++;
+      TriggerSignalViolation();
+    }
+  }
+
+  // Versi siaran dari pesan yang sama, dikirim oleh kereta
+  void HandleRedSignalNotify(Message msg) {
+    if (isDriving and msg.src == World.GetCurrentTrain()) {
+      TriggerSignalViolation();
     }
   }
 
@@ -595,6 +616,62 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (sniffedTrain != null) Sniff(sniffedTrain, "Signal", "Entered red signal", false);
     sniffedTrain = playerTrain;
     if (sniffedTrain != null) Sniff(sniffedTrain, "Signal", "Entered red signal", true);
+  }
+
+  // Baca sinyal di depan loko; merah lalu terlewati = pelanggaran
+  void CheckRedSignal() {
+    Train playerTrain = World.GetCurrentTrain();
+    if (playerTrain == null) return;
+
+    float velocity = playerTrain.GetTrainVelocity();
+    Vehicle[] cars = playerTrain.GetVehicles();
+    if (velocity < -0.5f or cars.size() == 0) {
+      watchedSignal = null;
+      signalInfo = "-";
+      return;
+    }
+
+    Vehicle front = cars[0];
+    GSTrackSearch search = front.BeginTrackSearch(front.GetDirectionRelativeToTrain());
+    Signal next = null;
+    float distance = 0.0f;
+    MapObject mo = search.SearchNext();
+    while (mo != null and search.GetDistance() <= 1000.0f) {
+      Signal sig = cast<Signal>mo;
+      if (sig != null and search.GetFacingRelativeToSearchDirection() == signalFacing) {
+        next = sig;
+        distance = search.GetDistance();
+        break;
+      }
+      mo = search.SearchNext();
+    }
+
+    // Sinyal yang tadi dekat di depan sekarang hilang = sudah dilewati
+    if (watchedSignal != null and next != watchedSignal) {
+      if (watchedRed and watchedDistance <= 60.0f and velocity > 0.1f) {
+        TriggerSignalViolation();
+      }
+      watchedSignal = null;
+    }
+
+    if (next == null) {
+      signalInfo = "-";
+      return;
+    }
+
+    // Di bawah 25 m aspek tidak diperbarui selagi bergerak, karena sinyal
+    // jadi merah begitu roda depan melewatinya
+    if (distance > 25.0f or velocity < 0.5f) {
+      watchedRed = (next.GetSignalState() == Signal.RED);
+    } else if (watchedSignal != next) {
+      watchedRed = false;
+    }
+    watchedSignal = next;
+    watchedDistance = distance;
+
+    string aspect = "HIJAU/KUNING";
+    if (watchedRed) aspect = "<font color='#F87171'>MERAH</font>";
+    signalInfo = aspect + " " + (string)(int)distance + " m";
   }
 
   // Cari gerbong kereta pemain di sepanjang rel, dua arah dari trackmark,
@@ -707,7 +784,7 @@ class DinasKaiRule isclass ScenarioBehavior {
   string LimitText() {
     string text = "TASPAT <b>" + (string)(int)(GetActiveLimit() * 3.6f + 0.5f) + " km/jam</b>";
     if (taspatActiveFlag) text = text + " <font color='#F87171'><b>LEWAT!</b></font>";
-    return text;
+    return text + " | Sinyal <b>" + signalInfo + "</b>";
   }
 
   // Mode kecil: satu stasiun, tidak menghalangi pandangan
@@ -745,12 +822,12 @@ class DinasKaiRule isclass ScenarioBehavior {
     html = html + Logo(logoRight);
     html = html + "<td width='100' align='right' valign='top'>" + Link("compact", "( = )", "#FFFFFF") + " &nbsp; " + Link("min", "( - )", "#FFFFFF") + "</td></tr></table>";
 
-    html = html + open + "<tr bgcolor='#E2E8F0'>";
-    html = html + "<td width='30'><font color='#0F172A'><b>No</b></font></td>";
-    html = html + "<td width='240'><font color='#0F172A'><b>Stasiun</b></font></td>";
-    html = html + "<td width='80'><font color='#0F172A'><b>Tiba</b></font></td>";
-    html = html + "<td width='90'><font color='#0F172A'><b>Berangkat</b></font></td>";
-    html = html + "<td width='180'><font color='#0F172A'><b>Keterangan</b></font></td></tr>";
+    html = html + "<table width='620' bgcolor='#64748B' cellpadding='4' cellspacing='2'><tr>";
+    html = html + "<td width='30' bgcolor='#E2E8F0'><font color='#0F172A'><b>No</b></font></td>";
+    html = html + "<td width='240' bgcolor='#E2E8F0'><font color='#0F172A'><b>Stasiun</b></font></td>";
+    html = html + "<td width='80' bgcolor='#E2E8F0'><font color='#0F172A'><b>Tiba</b></font></td>";
+    html = html + "<td width='90' bgcolor='#E2E8F0'><font color='#0F172A'><b>Berangkat</b></font></td>";
+    html = html + "<td width='180' bgcolor='#E2E8F0'><font color='#0F172A'><b>Keterangan</b></font></td></tr>";
 
     int i;
     for (i = 0; i < stations.size(); i++) {
@@ -758,11 +835,11 @@ class DinasKaiRule isclass ScenarioBehavior {
       string tmTag = "";
       if (!st.tmFound) tmTag = " <font color='#B45309'>(no-TM)</font>";
       html = html + "<tr height='34' bgcolor='#FFFFFF'>";
-      html = html + "<td width='30'><font color='#0F172A'>" + (string)(i + 1) + "</font></td>";
-      html = html + "<td width='240'><font color='#0F172A'><b>" + st.name + "</b></font>" + tmTag + "</td>";
-      html = html + "<td width='80'><font color='#334155'>" + st.actualArrival + "</font></td>";
-      html = html + "<td width='90'><font color='#334155'>" + st.actualDeparture + "</font></td>";
-      html = html + "<td width='180'>" + CheckLink(i) + "</td></tr>";
+      html = html + "<td width='30' bgcolor='#FFFFFF'><font color='#0F172A'>" + (string)(i + 1) + "</font></td>";
+      html = html + "<td width='240' bgcolor='#FFFFFF'><font color='#0F172A'><b>" + st.name + "</b></font>" + tmTag + "</td>";
+      html = html + "<td width='80' bgcolor='#FFFFFF'><font color='#334155'>" + st.actualArrival + "</font></td>";
+      html = html + "<td width='90' bgcolor='#FFFFFF'><font color='#334155'>" + st.actualDeparture + "</font></td>";
+      html = html + "<td width='180' bgcolor='#FFFFFF'>" + CheckLink(i) + "</td></tr>";
     }
     html = html + "</table>" + open + "<tr bgcolor='#102542'><td><font color='#FFFFFF'>";
     html = html + "Stasiun " + (string)CountCheckedStations() + "/" + (string)stations.size();
@@ -856,6 +933,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       }
       WatchPlayerSignals();
       CheckViolations();
+      CheckRedSignal();
       CheckPlayerTrainProximity();
       Sleep(1.0f);
     }
@@ -869,6 +947,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       if (!handlerAdded) {
         AddHandler(me, "Browser-URL", "", "HandleBrowserURL");
         AddHandler(me, "Signal", "Entered red signal", "HandleRedSignal");
+        AddHandler(me, "Signal", "Entered red signal notify", "HandleRedSignalNotify");
         handlerAdded = true;
       }
       if (hudBrowser == null) {
