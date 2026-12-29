@@ -4,7 +4,7 @@ username                  "Dinas KAI Custom HUD"
 trainz-build              2.9
 script                    "Kai_Dinas_HUD.gs"
 class                     "DinasKaiRule"
-icon-texture              "kai_logo.tga"
+icon-texture              "kai_logo.png"
 
 string-table
 {
@@ -16,7 +16,7 @@ thumbnails
 {
   0
   {
-    image                 "Logo_PT_KAI_2020.tga"
+    image                 "Logo_PT_KAI_2020.png"
     width                 128
     height                64
   }
