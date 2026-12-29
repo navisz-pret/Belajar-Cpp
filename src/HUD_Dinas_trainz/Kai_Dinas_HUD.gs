@@ -18,6 +18,7 @@ class StationItem {
   public string actualDeparture = "--:--";
   public bool checked = false;
   public bool wasInside = false;
+  public bool autoBlocked = false; // true setelah ceklis dibatalkan manual
   public bool tmFound = false;
   public GameObject tm = null;
 };
@@ -29,26 +30,25 @@ class DinasKaiRule isclass ScenarioBehavior {
 
   bool minimized = false;
   bool autoCheckOnArrival = true;
+  bool monitorReverse = true;
   float triggerRadius = 100.0f;
 
   float maxAllowedSpeedMps = 25.0f;
   bool taspatActiveFlag = false;
-  bool signalActiveFlag = false;
   int taspatViolations = 0;
   int signalViolations = 0;
   float violationCooldown = 0.0f;
 
-  int expectedIndex = 0;
   string validationMsg = "";
   StationItem[] stations = new StationItem[0];
 
   Browser hudBrowser = null;
   bool isDriving = false;
+  int loopId = 0;
 
   string[] codePresets = new string[4];
   string[] namePresets = new string[4];
   string[] relationPresets = new string[4];
-  string[] timePresets = new string[8];
 
   bool StartsWith(string text, string prefix) {
     int pLen = prefix.size();
@@ -76,15 +76,6 @@ class DinasKaiRule isclass ScenarioBehavior {
     relationPresets[1] = "Gambir - Surabaya Pasarturi";
     relationPresets[2] = "Bandung - Malang";
     relationPresets[3] = "Jakarta Kota - Bogor";
-
-    timePresets[0] = "06:00";
-    timePresets[1] = "07:30";
-    timePresets[2] = "08:00";
-    timePresets[3] = "08:15";
-    timePresets[4] = "08:30";
-    timePresets[5] = "09:45";
-    timePresets[6] = "11:00";
-    timePresets[7] = "12:30";
   }
 
   string CyclePreset(string currentVal, string[] list) {
@@ -103,31 +94,14 @@ class DinasKaiRule isclass ScenarioBehavior {
   void AddStation(string stName, string stArr, string stDep) {
     StationItem item = new StationItem();
     item.name = stName;
-    if (stArr == "") {
-      item.schedArrival = "00:00";
-    } else {
-      item.schedArrival = stArr;
-    }
-
-    if (stDep == "") {
-      item.schedDeparture = "00:00";
-    } else {
-      item.schedDeparture = stDep;
-    }
-
-    item.actualArrival = "--:--";
-    item.actualDeparture = "--:--";
-    item.checked = false;
-    item.wasInside = false;
-    item.tmFound = false;
-    item.tm = null;
+    if (stArr != "") item.schedArrival = stArr;
+    if (stDep != "") item.schedDeparture = stDep;
     stations[stations.size()] = item;
   }
 
   public void Init(Asset asset) {
     inherited(asset);
     InitPresets();
-    triggerRadius = 100.0f;
     if (stations.size() == 0) {
       AddStation("Gambir", "08:00", "08:15");
       AddStation("Manggarai", "08:30", "08:35");
@@ -153,13 +127,21 @@ class DinasKaiRule isclass ScenarioBehavior {
       }
     }
     stations = nextArr;
-    if (expectedIndex >= stations.size()) {
-      expectedIndex = stations.size() - 1;
+  }
+
+  void ResetProgress() {
+    int i;
+    for (i = 0; i < stations.size(); i++) {
+      stations[i].checked = false;
+      stations[i].wasInside = false;
+      stations[i].autoBlocked = false;
+      stations[i].actualArrival = "--:--";
+      stations[i].actualDeparture = "--:--";
     }
-    if (expectedIndex < 0) {
-      expectedIndex = 0;
-    }
-    validationMsg = "";
+    taspatViolations = 0;
+    signalViolations = 0;
+    taspatActiveFlag = false;
+    violationCooldown = 0.0f;
   }
 
   bool HasEmptyStationName() {
@@ -187,20 +169,25 @@ class DinasKaiRule isclass ScenarioBehavior {
     return "Aman";
   }
 
+  int GetMaxSpeedKmh() {
+    return (int)(maxAllowedSpeedMps * 3.6f + 0.5f);
+  }
+
+  int BoolToInt(bool value) {
+    if (value) return 1;
+    return 0;
+  }
+
   public Soup GetProperties(void) {
     Soup soup = inherited();
     soup.SetNamedTag("train_code", trainCode);
     soup.SetNamedTag("train_name", trainName);
     soup.SetNamedTag("relation", relation);
-    soup.SetNamedTag("trigger_radius", 100.0f);
-
-    int autoCheckFlag = 0;
-    if (autoCheckOnArrival) {
-      autoCheckFlag = 1;
-    }
-    soup.SetNamedTag("auto_check", autoCheckFlag);
-
+    soup.SetNamedTag("auto_check", BoolToInt(autoCheckOnArrival));
+    soup.SetNamedTag("monitor_reverse", BoolToInt(monitorReverse));
     soup.SetNamedTag("max_speed_mps", maxAllowedSpeedMps);
+    soup.SetNamedTag("taspat_count", taspatViolations);
+    soup.SetNamedTag("signal_count", signalViolations);
     soup.SetNamedTag("station_count", stations.size());
 
     int i;
@@ -209,6 +196,10 @@ class DinasKaiRule isclass ScenarioBehavior {
       soup.SetNamedTag("st_name_" + idx, stations[i].name);
       soup.SetNamedTag("st_arr_" + idx, stations[i].schedArrival);
       soup.SetNamedTag("st_dep_" + idx, stations[i].schedDeparture);
+      soup.SetNamedTag("st_checked_" + idx, BoolToInt(stations[i].checked));
+      soup.SetNamedTag("st_blocked_" + idx, BoolToInt(stations[i].autoBlocked));
+      soup.SetNamedTag("st_real_arr_" + idx, stations[i].actualArrival);
+      soup.SetNamedTag("st_real_dep_" + idx, stations[i].actualDeparture);
     }
     return soup;
   }
@@ -216,7 +207,6 @@ class DinasKaiRule isclass ScenarioBehavior {
   public void SetProperties(Soup soup) {
     inherited(soup);
     InitPresets();
-    triggerRadius = 100.0f;
     if (soup == null) {
       return;
     }
@@ -229,7 +219,10 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (vRel != "") relation = vRel;
 
     autoCheckOnArrival = (soup.GetNamedTagAsInt("auto_check", 1) == 1);
+    monitorReverse = (soup.GetNamedTagAsInt("monitor_reverse", 1) == 1);
     maxAllowedSpeedMps = soup.GetNamedTagAsFloat("max_speed_mps", 25.0f);
+    taspatViolations = soup.GetNamedTagAsInt("taspat_count", 0);
+    signalViolations = soup.GetNamedTagAsInt("signal_count", 0);
 
     int count = soup.GetNamedTagAsInt("station_count", 0);
     if (count > 0) {
@@ -241,17 +234,24 @@ class DinasKaiRule isclass ScenarioBehavior {
         string a = soup.GetNamedTag("st_arr_" + idx);
         string d = soup.GetNamedTag("st_dep_" + idx);
         AddStation(n, a, d);
+
+        stations[i].checked = (soup.GetNamedTagAsInt("st_checked_" + idx, 0) == 1);
+        stations[i].autoBlocked = (soup.GetNamedTagAsInt("st_blocked_" + idx, 0) == 1);
+        string realArr = soup.GetNamedTag("st_real_arr_" + idx);
+        string realDep = soup.GetNamedTag("st_real_dep_" + idx);
+        if (realArr != "") stations[i].actualArrival = realArr;
+        if (realDep != "") stations[i].actualDeparture = realDep;
       }
     }
-    expectedIndex = 0;
     RefreshValidation();
   }
 
   public string GetDescriptionHTML(void) {
     string autoText = "OFF";
-    if (autoCheckOnArrival) {
-      autoText = "ON";
-    }
+    if (autoCheckOnArrival) autoText = "ON";
+
+    string reverseText = "OFF";
+    if (monitorReverse) reverseText = "ON";
 
     string html = "<font color='#FFFFFF'>";
     html = html + "<b>Pengaturan Dinas KA</b><br>";
@@ -267,9 +267,14 @@ class DinasKaiRule isclass ScenarioBehavior {
     html = html + "<a href='live://property/input_rel'>[Ketik]</a> ";
     html = html + "<a href='live://property/cycle_rel'>[Preset]</a><br>";
 
+    html = html + "Batas kecepatan: <b>" + (string)GetMaxSpeedKmh() + " km/jam</b> ";
+    html = html + "<a href='live://property/input_speed'>[Ketik]</a><br>";
+
     html = html + "<small>Status: <b>" + GetSessionStatusText() + "</b> | TASPAT: <b>" + (string)taspatViolations + "</b> | Sinyal: <b>" + (string)signalViolations + "</b></small><br>";
     html = html + "<a href='live://property/toggle_auto'>[Auto-Ceklis: " + autoText + "]</a> ";
-    html = html + "<a href='live://property/add_station'>[+ Tambah Stasiun]</a><br><br>";
+    html = html + "<a href='live://property/toggle_reverse'>[Pantau Mundur: " + reverseText + "]</a><br>";
+    html = html + "<a href='live://property/add_station'>[+ Tambah Stasiun]</a> ";
+    html = html + "<a href='live://property/reset_progress'>[Reset Progres]</a><br><br>";
 
     if (validationMsg != "") {
       html = html + "<font color='#FCA5A5'><b>Peringatan: " + validationMsg + "</b></font><br>";
@@ -304,6 +309,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (p_propertyID == "input_code" or
         p_propertyID == "input_name" or
         p_propertyID == "input_rel" or
+        p_propertyID == "input_speed" or
         StartsWith(p_propertyID, "name_st_") or
         StartsWith(p_propertyID, "arr_st_") or
         StartsWith(p_propertyID, "dep_st_")) {
@@ -313,7 +319,9 @@ class DinasKaiRule isclass ScenarioBehavior {
         p_propertyID == "cycle_name" or
         p_propertyID == "cycle_rel" or
         p_propertyID == "toggle_auto" or
+        p_propertyID == "toggle_reverse" or
         p_propertyID == "add_station" or
+        p_propertyID == "reset_progress" or
         StartsWith(p_propertyID, "del_st_")) {
       return "link";
     }
@@ -324,6 +332,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (p_propertyID == "input_code") return "Kode KA";
     if (p_propertyID == "input_name") return "Nama KA";
     if (p_propertyID == "input_rel") return "Relasi KA (Asal - Tujuan)";
+    if (p_propertyID == "input_speed") return "Batas Kecepatan (km/jam)";
     if (StartsWith(p_propertyID, "name_st_")) return "Nama Stasiun";
     if (StartsWith(p_propertyID, "arr_st_")) return "Jadwal Kedatangan (HH:MM)";
     if (StartsWith(p_propertyID, "dep_st_")) return "Jadwal Keberangkatan (HH:MM)";
@@ -337,6 +346,9 @@ class DinasKaiRule isclass ScenarioBehavior {
       if (p_value != "") trainName = p_value;
     } else if (p_propertyID == "input_rel") {
       if (p_value != "") relation = p_value;
+    } else if (p_propertyID == "input_speed") {
+      int kmh = Str.ToInt(p_value);
+      if (kmh > 0) maxAllowedSpeedMps = (float)kmh / 3.6f;
     } else if (StartsWith(p_propertyID, "name_st_")) {
       int idx = Str.ToInt(p_propertyID[8, p_propertyID.size()]);
       if (idx >= 0 and idx < stations.size()) {
@@ -369,8 +381,12 @@ class DinasKaiRule isclass ScenarioBehavior {
       relation = CyclePreset(relation, relationPresets);
     } else if (p_propertyID == "toggle_auto") {
       autoCheckOnArrival = !autoCheckOnArrival;
+    } else if (p_propertyID == "toggle_reverse") {
+      monitorReverse = !monitorReverse;
     } else if (p_propertyID == "add_station") {
       AddStation("", "00:00", "00:00");
+    } else if (p_propertyID == "reset_progress") {
+      ResetProgress();
     } else if (StartsWith(p_propertyID, "del_st_")) {
       string numStr = p_propertyID[7, p_propertyID.size()];
       RemoveStationAt(Str.ToInt(numStr));
@@ -461,57 +477,22 @@ class DinasKaiRule isclass ScenarioBehavior {
     }
   }
 
+  // Trainz: 0.0 = tengah hari, 0.5 = tengah malam.
+  // Digeser setengah hari agar 0.0 = tengah malam.
   float GetSessionTimeFraction() {
-    float rawTime = World.GetGameTime();
-    if (rawTime < 0.0f) {
-      rawTime = 0.0f;
-    }
-
-    float dayFraction = 0.0f;
-    if (rawTime <= 1.0f) {
-      dayFraction = rawTime;
-    } else if (rawTime <= 24.0f) {
-      dayFraction = rawTime / 24.0f;
-    } else {
-      float daySeconds = 86400.0f;
-      float remSec = rawTime - ((float)((int)(rawTime / daySeconds)) * daySeconds);
-      dayFraction = remSec / daySeconds;
-    }
-
-    dayFraction = dayFraction - (float)((int)dayFraction);
-    if (dayFraction < 0.0f) {
-      dayFraction = dayFraction + 1.0f;
-    }
-    if (dayFraction >= 1.0f) {
-      dayFraction = dayFraction - 1.0f;
-    }
-    return dayFraction;
-  }
-
-  string DigitToStr(int d) {
-    if (d == 0) return "0";
-    if (d == 1) return "1";
-    if (d == 2) return "2";
-    if (d == 3) return "3";
-    if (d == 4) return "4";
-    if (d == 5) return "5";
-    if (d == 6) return "6";
-    if (d == 7) return "7";
-    if (d == 8) return "8";
-    return "9";
+    float t = World.GetGameTime() + 0.5f;
+    if (t >= 1.0f) t = t - 1.0f;
+    return t;
   }
 
   string FormatTwoDigits(int val) {
-    if (val < 0) val = 0;
-    if (val > 99) val = val % 100;
-    int tens = val / 10;
-    int ones = val - (tens * 10);
-    return DigitToStr(tens) + DigitToStr(ones);
+    string text = (string)val;
+    if (val < 10) text = "0" + text;
+    return text;
   }
 
   string GetSessionClockHHMM() {
-    float frac = GetSessionTimeFraction();
-    int totalMinutes = (int)(frac * 1440.0f);
+    int totalMinutes = (int)(GetSessionTimeFraction() * 1440.0f);
     if (totalMinutes < 0) totalMinutes = 0;
     if (totalMinutes >= 1440) totalMinutes = totalMinutes % 1440;
 
@@ -520,74 +501,51 @@ class DinasKaiRule isclass ScenarioBehavior {
     return FormatTwoDigits(hh) + ":" + FormatTwoDigits(mm);
   }
 
-  void SyncExpectedIndex() {
-    if (stations.size() == 0) {
-      expectedIndex = 0;
-      return;
-    }
-    int i;
-    for (i = 0; i < stations.size(); i++) {
-      if (!stations[i].checked) {
-        expectedIndex = i;
-        return;
-      }
-    }
-    expectedIndex = stations.size() - 1;
-  }
-
   void ToggleStationCheck(int idx) {
     if (idx < 0 or idx >= stations.size()) {
       return;
     }
     if (stations[idx].checked) {
       stations[idx].checked = false;
+      stations[idx].autoBlocked = true;
       stations[idx].actualArrival = "--:--";
       stations[idx].actualDeparture = "--:--";
     } else {
       string nowClock = GetSessionClockHHMM();
       stations[idx].checked = true;
+      stations[idx].autoBlocked = false;
       stations[idx].actualArrival = nowClock;
       stations[idx].actualDeparture = nowClock;
-    }
-    SyncExpectedIndex();
-  }
-
-  void RecordStationArrival(int idx) {
-    if (idx < 0 or idx >= stations.size()) {
-      return;
-    }
-    string nowClock = GetSessionClockHHMM();
-    if (!stations[idx].checked) {
-      stations[idx].checked = true;
-      stations[idx].actualArrival = nowClock;
-      stations[idx].actualDeparture = nowClock;
-      SyncExpectedIndex();
-    }
-  }
-
-  void RecordStationDeparture(int idx) {
-    if (idx < 0 or idx >= stations.size()) {
-      return;
-    }
-    if (stations[idx].checked) {
-      stations[idx].actualDeparture = GetSessionClockHHMM();
     }
   }
 
   void TriggerSignalViolation() {
     if (violationCooldown <= 0.0f) {
       signalViolations++;
-      signalActiveFlag = true;
       violationCooldown = 5.0f;
     }
   }
 
+  void RecordStationArrival(int idx) {
+    // Stasiun sebelumnya belum diceklis = urutan terlewati
+    if (idx > 0 and !stations[idx - 1].checked) {
+      TriggerSignalViolation();
+    }
+    stations[idx].checked = true;
+    stations[idx].actualArrival = GetSessionClockHHMM();
+    stations[idx].actualDeparture = "--:--";
+  }
+
+  float GetPlayerSpeed(Train playerTrain) {
+    float speed = playerTrain.GetVelocity();
+    if (speed < 0.0f) speed = -speed;
+    return speed;
+  }
+
   void CheckViolations() {
+    // Loop berjalan tiap 1 detik
     if (violationCooldown > 0.0f) {
       violationCooldown = violationCooldown - 1.0f;
-      if (violationCooldown < 0.0f) {
-        violationCooldown = 0.0f;
-      }
     }
 
     Train playerTrain = World.GetCurrentTrain();
@@ -595,29 +553,33 @@ class DinasKaiRule isclass ScenarioBehavior {
       return;
     }
 
-    float signedVel = playerTrain.GetVelocity();
-
-    if (signedVel < -0.5f) {
+    if (monitorReverse and playerTrain.GetVelocity() < -0.5f) {
       TriggerSignalViolation();
     }
 
-    float speed = signedVel;
-    if (signedVel < 0.0f) {
-      speed = -signedVel;
-    }
-
-    if (speed > maxAllowedSpeedMps and violationCooldown <= 0.0f) {
-      taspatViolations++;
-      taspatActiveFlag = true;
-      violationCooldown = 5.0f;
+    // Satu kali overspeed = satu pelanggaran, sampai kecepatan turun lagi
+    float speed = GetPlayerSpeed(playerTrain);
+    if (speed > maxAllowedSpeedMps) {
+      if (!taspatActiveFlag) {
+        taspatViolations++;
+        taspatActiveFlag = true;
+      }
+    } else if (speed < maxAllowedSpeedMps - 1.0f) {
+      taspatActiveFlag = false;
     }
   }
 
-  float GetDistanceBetweenObjects(GameObject a, GameObject b) {
-    if (a == null or b == null) {
-      return -1.0f;
+  // Cari trackmark di rel, di depan dan di belakang kereta, dalam radius
+  bool IsNearTrain(Train playerTrain, GameObject target) {
+    int dir;
+    for (dir = 0; dir < 2; dir++) {
+      MapObject[] found = playerTrain.TrackSearch(dir == 0, triggerRadius);
+      int j;
+      for (j = 0; j < found.size(); j++) {
+        if (found[j] == target) return true;
+      }
     }
-    return 0.0f;
+    return false;
   }
 
   void CheckPlayerTrainProximity() {
@@ -626,7 +588,8 @@ class DinasKaiRule isclass ScenarioBehavior {
       return;
     }
 
-    GameObject trainObj = cast<GameObject>playerTrain;
+    bool isStopped = (GetPlayerSpeed(playerTrain) <= 0.5f);
+
     int i;
     for (i = 0; i < stations.size(); i++) {
       StationItem st = stations[i];
@@ -634,17 +597,18 @@ class DinasKaiRule isclass ScenarioBehavior {
         continue;
       }
 
-      float dist = GetDistanceBetweenObjects(trainObj, st.tm);
-      bool isInside = (dist >= 0.0f and dist <= triggerRadius);
+      bool isInside = IsNearTrain(playerTrain, st.tm);
 
-      if (isInside and !st.wasInside) {
-        if (i < expectedIndex) {
-          TriggerSignalViolation();
-        } else if (i == expectedIndex and autoCheckOnArrival) {
+      if (isInside) {
+        // Dianggap tiba hanya bila kereta berhenti
+        if (isStopped and autoCheckOnArrival and !st.checked and !st.autoBlocked) {
           RecordStationArrival(i);
         }
-      } else if (!isInside and st.wasInside and st.checked) {
-        RecordStationDeparture(i);
+      } else if (st.wasInside) {
+        if (st.checked) {
+          st.actualDeparture = GetSessionClockHHMM();
+        }
+        st.autoBlocked = false;
       }
 
       st.wasInside = isInside;
@@ -754,8 +718,9 @@ class DinasKaiRule isclass ScenarioBehavior {
     }
   }
 
-  thread void DriveLoop() {
-    while (isDriving) {
+  // myId mencegah loop lama tetap jalan setelah pause lalu lanjut
+  thread void DriveLoop(int myId) {
+    while (isDriving and myId == loopId) {
       CheckViolations();
       CheckPlayerTrainProximity();
       UpdateHudView();
@@ -779,7 +744,8 @@ class DinasKaiRule isclass ScenarioBehavior {
       }
 
       UpdateHudView();
-      DriveLoop();
+      loopId++;
+      DriveLoop(loopId);
     } else if (paused and isDriving) {
       isDriving = false;
     }
