@@ -1,5 +1,5 @@
 // =====================================================================
-// Kai_Dinas_HUD.gs (v7) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
+// Kai_Dinas_HUD.gs (v8) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
 // =====================================================================
 
 include "ScenarioBehavior.gs"
@@ -42,7 +42,7 @@ class DinasKaiRule isclass ScenarioBehavior {
   float watchedDistance = 0.0f;
   string signalInfo = "-";
   Train sniffedTrain = null; // kereta yang dipantau sinyal merahnya
-  string hudVersion = "v7";
+  string hudVersion = "v8";
   int hudLeft = 8;
   int hudTop = 70;
   bool autoCheckOnArrival = true;
@@ -813,6 +813,10 @@ class DinasKaiRule isclass ScenarioBehavior {
     return html;
   }
 
+  string SumCell(int width, string background, string color, string text) {
+    return "<td width='" + (string)width + "' align='center' bgcolor='" + background + "'><font color='" + color + "'>" + text + "</font></td>";
+  }
+
   // Mode penuh: semua stasiun
   string BuildFullHTML() {
     string open = "<table width='620' cellpadding='4' cellspacing='0'>";
@@ -841,11 +845,21 @@ class DinasKaiRule isclass ScenarioBehavior {
       html = html + "<td width='90' bgcolor='#FFFFFF'><font color='#334155'>" + st.actualDeparture + "</font></td>";
       html = html + "<td width='180' bgcolor='#FFFFFF'>" + CheckLink(i) + "</td></tr>";
     }
-    html = html + "</table>" + open + "<tr bgcolor='#102542'><td><font color='#FFFFFF'>";
-    html = html + "Stasiun " + (string)CountCheckedStations() + "/" + (string)stations.size();
-    html = html + " | TASPAT " + (string)taspatViolations + " | Sinyal " + (string)signalViolations;
-    if (CountCheckedStations() >= stations.size()) html = html + "<br><b>Dinas selesai.</b>";
-    html = html + "</font></td></tr></table></body></html>";
+    html = html + "</table>";
+
+    // Rekap: jumlah stasiun di kiri, tabel pelanggaran di kanan
+    html = html + "<table width='620' bgcolor='#64748B' cellpadding='4' cellspacing='2'>";
+    html = html + "<tr>" + SumCell(200, "#102542", "#FFFFFF", "<b>STASIUN</b>");
+    html = html + "<td colspan='2' width='420' align='center' bgcolor='#102542'><font color='#FFFFFF'><b>PELANGGARAN DINAS</b></font></td></tr>";
+    html = html + "<tr>" + SumCell(200, "#E2E8F0", "#0F172A", "<b>Terceklis</b>");
+    html = html + SumCell(210, "#E2E8F0", "#0F172A", "<b>TASPAT</b>");
+    html = html + SumCell(210, "#E2E8F0", "#0F172A", "<b>Sinyal</b>") + "</tr>";
+    html = html + "<tr>" + SumCell(200, "#FFFFFF", "#0F172A", (string)CountCheckedStations() + "/" + (string)stations.size());
+    html = html + SumCell(210, "#FFFFFF", "#B91C1C", (string)taspatViolations);
+    html = html + SumCell(210, "#FFFFFF", "#B91C1C", (string)signalViolations) + "</tr></table>";
+
+    if (CountCheckedStations() >= stations.size()) html = html + "<b><font color='#FFFFFF'>Dinas selesai.</font></b>";
+    html = html + "</body></html>";
     return html;
   }
 
@@ -880,7 +894,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       height = 150;
     } else if (viewMode == 2) {
       width = 640;
-      height = 150 + stations.size() * 36;
+      height = 230 + stations.size() * 36;
       int maxHeight = Interface.GetDisplayHeight() - hudTop - 20;
       if (height > maxHeight) height = maxHeight;
     }
