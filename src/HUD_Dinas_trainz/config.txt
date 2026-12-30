@@ -23,4 +23,4 @@ thumbnails
   }
 }
 license                  "Freeware"
-author                 "Navis content"
+author                 "Navis"

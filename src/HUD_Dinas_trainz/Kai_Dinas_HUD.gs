@@ -809,7 +809,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (stations.size() > 0 and CountCheckedStations() >= stations.size()) {
       html = html + open + "<tr bgcolor='#102542'><td><font color='#FFFFFF'><b>Selamat dinas Anda telah selesai, selamat beristirahat. Sampai jumpa lagi</b></font></td></tr></table>";
     }
-    html = html + open + "<tr><td><font size='2' color='#CBD5E1'>Addon by Navis</font></td></tr></table>";
+    html = html + open + "<tr><td><font size='2' color='#feaf60'>Rule by Navis</font></td></tr></table>";
     return html;
   }
 
