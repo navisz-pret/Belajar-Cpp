@@ -1,5 +1,5 @@
 // =====================================================================
-// Kai_Dinas_HUD.gs (v8) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
+// Kai_Dinas_HUD.gs (v13) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
 // =====================================================================
 
 include "ScenarioBehavior.gs"
@@ -41,8 +41,11 @@ class DinasKaiRule isclass ScenarioBehavior {
   bool watchedRed = false;
   float watchedDistance = 0.0f;
   string signalInfo = "-";
+  Browser tickerBrowser = null;  // jendela teks berjalan
+  int tickerPos = 0;
+  string tickerText = "Anda adalah prioritas kami - KAI     |     Mudik Ceria Penuh Makna - Selamat Berlibur     |     Jaga keselamatan anda saat perjalanan     |     Semakin Melayani - KAI Services     |    Melayani Lebih Cepat, Lebih Baik - KAI     |    ";
   Train sniffedTrain = null; // kereta yang dipantau sinyal merahnya
-  string hudVersion = "v8";
+  string hudVersion = "v13";
   int hudLeft = 8;
   int hudTop = 70;
   bool autoCheckOnArrival = true;
@@ -69,6 +72,8 @@ class DinasKaiRule isclass ScenarioBehavior {
   string logoRight = "Logo_KAI_Services.png";
   int logoWidth = 47;
   int logoHeight = 20;
+  int logoRightWidth = 64;   // KAI Services punya ruang kosong lebih besar
+  int logoRightHeight = 27;
 
   string[] codePresets = new string[4];
   string[] namePresets = new string[4];
@@ -777,8 +782,19 @@ class DinasKaiRule isclass ScenarioBehavior {
     return Link("check_" + (string)idx, "[ &nbsp; ] CEKLIS", "#102542");
   }
 
+  // Dua garis oranye mengerucut khas KAI (aksen-orange.png di folder aset)
+  string Accent(int w, int h) {
+    return "<td width='" + (string)w + "' bgcolor='#102542'><img src='aksen-orange.png' width='" + (string)w + "' height='" + (string)h + "'></td>";
+  }
+
   string Logo(string file) {
-    return "<td width='55' align='center' valign='center' bgcolor='#FFFFFF'><img src='" + file + "' width='" + (string)logoWidth + "' height='" + (string)logoHeight + "'></td>";
+    int w = logoWidth;
+    int h = logoHeight;
+    if (file == logoRight) {
+      w = logoRightWidth;
+      h = logoRightHeight;
+    }
+    return "<td width='72' align='center' valign='center' bgcolor='#FFFFFF'><img src='" + file + "' width='" + (string)w + "' height='" + (string)h + "'></td>";
   }
 
   string LimitText() {
@@ -794,21 +810,21 @@ class DinasKaiRule isclass ScenarioBehavior {
     string tmTag = "";
     if (!st.tmFound) tmTag = " <font color='#B45309'>(no-TM)</font>";
 
-    string html = "<html><body><table width='360' cellpadding='3' cellspacing='0'>";
-    html = html + "<tr bgcolor='#102542'>" + Logo(logoLeft);
-    html = html + "<td width='150' valign='center'><font color='#FFFFFF'><b>" + GetSessionClockHHMM() + " &nbsp; " + trainCode + "</b> " + hudVersion + "<br>" + LimitText() + "</font></td>";
+    string html = "<html><body><table width='380' cellpadding='0' cellspacing='0'>";
+    html = html + "<tr height='56' bgcolor='#102542'>" + Logo(logoLeft);
+    html = html + "<td width='134' valign='center'><font color='#FFFFFF'><b>&nbsp;" + GetSessionClockHHMM() + " &nbsp; " + trainCode + "</b> " + hudVersion + "<br>&nbsp;" + LimitText() + "</font></td>";
     html = html + Logo(logoRight);
-    html = html + "<td width='100' align='right' valign='top'>" + Link("full", "( + )", "#FFFFFF") + " &nbsp; " + Link("min", "( - )", "#FFFFFF") + "</td></tr></table>";
+    html = html + "<td width='72' align='right' valign='top'>" + Link("full", "( + )", "#FFFFFF") + " " + Link("min", "( - )", "#FFFFFF") + "</td>" + Accent(30, 56) + "</tr></table>";
 
-    html = html + "<table width='360' cellpadding='3' cellspacing='0'>";
+    html = html + "<table width='380' cellpadding='3' cellspacing='0'>";
     html = html + "<tr bgcolor='#FFFFFF'>";
     html = html + "<td width='40'>" + Link("prev", "[ &lt; ]", "#102542") + "</td>";
-    html = html + "<td width='280' align='center'><font color='#0F172A'><b>" + (string)(idx + 1) + ". " + st.name + "</b></font>" + tmTag + "</td>";
+    html = html + "<td width='300' align='center'><font color='#0F172A'><b>" + (string)(idx + 1) + ". " + st.name + "</b></font>" + tmTag + "</td>";
     html = html + "<td width='40' align='right'>" + Link("next", "[ &gt; ]", "#102542") + "</td></tr></table>";
 
-    html = html + "<table width='360' cellpadding='3' cellspacing='0'>";
+    html = html + "<table width='380' cellpadding='3' cellspacing='0'>";
     html = html + "<tr bgcolor='#E2E8F0'>";
-    html = html + "<td width='200'><font color='#0F172A'>Tiba " + st.actualArrival + " | Brkt " + st.actualDeparture + "</font></td>";
+    html = html + "<td width='220'><font color='#0F172A'>Tiba " + st.actualArrival + " | Brkt " + st.actualDeparture + "</font></td>";
     html = html + "<td width='160' align='right'>" + CheckLink(idx) + "</td></tr></table></body></html>";
     return html;
   }
@@ -820,11 +836,11 @@ class DinasKaiRule isclass ScenarioBehavior {
   // Mode penuh: semua stasiun
   string BuildFullHTML() {
     string open = "<table width='620' cellpadding='4' cellspacing='0'>";
-    string html = "<html><body>" + open;
-    html = html + "<tr bgcolor='#102542'>" + Logo(logoLeft);
-    html = html + "<td width='410' valign='center'><font color='#FFFFFF'><b>Dinas " + trainName + " (" + trainCode + ") " + hudVersion + "</b><br>" + relation + " | " + GetSessionClockHHMM() + " | " + LimitText() + "</font></td>";
+    string html = "<html><body><table width='620' cellpadding='0' cellspacing='0'>";
+    html = html + "<tr height='56' bgcolor='#102542'>" + Logo(logoLeft);
+    html = html + "<td width='368' valign='center'><font color='#FFFFFF'><b>&nbsp;Dinas " + trainName + " (" + trainCode + ") " + hudVersion + "</b><br>&nbsp;" + relation + " | " + GetSessionClockHHMM() + " | " + LimitText() + "</font></td>";
     html = html + Logo(logoRight);
-    html = html + "<td width='100' align='right' valign='top'>" + Link("compact", "( = )", "#FFFFFF") + " &nbsp; " + Link("min", "( - )", "#FFFFFF") + "</td></tr></table>";
+    html = html + "<td width='72' align='right' valign='top'>" + Link("compact", "( = )", "#FFFFFF") + " " + Link("min", "( - )", "#FFFFFF") + "</td>" + Accent(36, 56) + "</tr></table>";
 
     html = html + "<table width='620' bgcolor='#64748B' cellpadding='4' cellspacing='2'><tr>";
     html = html + "<td width='30' bgcolor='#E2E8F0'><font color='#0F172A'><b>No</b></font></td>";
@@ -848,9 +864,12 @@ class DinasKaiRule isclass ScenarioBehavior {
     html = html + "</table>";
 
     // Rekap: jumlah stasiun di kiri, tabel pelanggaran di kanan
+    // Judul rekap dalam tabel sendiri, tanpa padding, agar aksen penuh
+    html = html + "<table width='620' cellpadding='0' cellspacing='0'><tr height='32' bgcolor='#102542'>";
+    html = html + "<td width='170'><font color='#FFFFFF'><b>&nbsp;STASIUN</b></font></td>" + Accent(30, 32);
+    html = html + "<td width='390'><font color='#FFFFFF'><b>&nbsp;PELANGGARAN DINAS</b></font></td>" + Accent(30, 32) + "</tr></table>";
+
     html = html + "<table width='620' bgcolor='#64748B' cellpadding='4' cellspacing='2'>";
-    html = html + "<tr>" + SumCell(200, "#102542", "#FFFFFF", "<b>STASIUN</b>");
-    html = html + "<td colspan='2' width='420' align='center' bgcolor='#102542'><font color='#FFFFFF'><b>PELANGGARAN DINAS</b></font></td></tr>";
     html = html + "<tr>" + SumCell(200, "#E2E8F0", "#0F172A", "<b>Terceklis</b>");
     html = html + SumCell(210, "#E2E8F0", "#0F172A", "<b>TASPAT</b>");
     html = html + SumCell(210, "#E2E8F0", "#0F172A", "<b>Sinyal</b>") + "</tr>";
@@ -885,20 +904,51 @@ class DinasKaiRule isclass ScenarioBehavior {
     }
   }
 
+  // Teks berjalan: biru tua di atas putih agar kontras
+  void UpdateTicker() {
+    if (tickerBrowser == null) return;
+    int shown = 40;
+    if (viewMode == 2) shown = 66;
+    if (tickerPos >= tickerText.size()) tickerPos = 0;
+    string loopText = tickerText + tickerText;
+    tickerBrowser.SetTrainzText("ticker", loopText[tickerPos, tickerPos + shown]);
+  }
+
+  // Ditempel di bawah HUD; disembunyikan saat HUD diminimize
+  void PlaceTicker(int top, int width) {
+    if (viewMode == 0) {
+      tickerBrowser = null;
+      return;
+    }
+    if (tickerBrowser == null) {
+      tickerBrowser = Constructors.NewBrowser();
+      tickerBrowser.SetCloseEnabled(false);
+      tickerBrowser.SetWindowStyle(Browser.STYLE_NO_FRAME);
+    }
+    tickerBrowser.SetWindowRect(hudLeft, top, hudLeft + width, top + 32);
+
+    string html = "<html><body><table width='" + (string)(width - 20) + "' cellpadding='3' cellspacing='0'><tr bgcolor='#FFFFFF'>";
+    html = html + "<td width='24' bgcolor='#F26522'><font color='#FFFFFF'><b>//</b></font></td>";
+    html = html + "<td><font color='#102542'><b><trainz-text id='ticker' text=' '></trainz-text></b></font></td></tr></table></body></html>";
+    tickerBrowser.LoadHTMLString(GetAsset(), html);
+    UpdateTicker();
+  }
+
   void ResizeHud() {
     if (hudBrowser == null) return;
     int width = 130;
     int height = 50;
     if (viewMode == 1) {
-      width = 380;
+      width = 400;
       height = 150;
     } else if (viewMode == 2) {
       width = 640;
-      height = 230 + stations.size() * 36;
-      int maxHeight = Interface.GetDisplayHeight() - hudTop - 20;
+      height = 235 + stations.size() * 36;
+      int maxHeight = Interface.GetDisplayHeight() - hudTop - 60;
       if (height > maxHeight) height = maxHeight;
     }
     hudBrowser.SetWindowRect(hudLeft, hudTop, hudLeft + width, hudTop + height);
+    PlaceTicker(hudTop + height + 2, width);
   }
 
   void HandleBrowserURL(Message msg) {
@@ -938,6 +988,14 @@ class DinasKaiRule isclass ScenarioBehavior {
     }
   }
 
+  thread void TickerLoop(int myId) {
+    while (isDriving and myId == loopId) {
+      tickerPos++;
+      UpdateTicker();
+      Sleep(0.25f);
+    }
+  }
+
   thread void DetectLoop(int myId) {
     Sleep(1.0f);
     while (isDriving and myId == loopId) {
@@ -973,6 +1031,7 @@ class DinasKaiRule isclass ScenarioBehavior {
       lastHtml = "";
       loopId++;
       ClockLoop(loopId);
+      TickerLoop(loopId);
       MatchTrackmarksInRoute();
       DetectLoop(loopId);
     } else if (paused and isDriving) {
