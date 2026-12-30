@@ -1,5 +1,5 @@
 // =====================================================================
-// Kai_Dinas_HUD.gs (v15) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
+// Kai_Dinas_HUD.gs (v16) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
 // =====================================================================
 
 include "ScenarioBehavior.gs"
@@ -44,7 +44,7 @@ class DinasKaiRule isclass ScenarioBehavior {
   int tickerPos = 0;
   string tickerText = "Anda adalah prioritas kami - KAI     |     Mudik Ceria Penuh Makna - Selamat Berlibur     |     Jaga keselamatan anda saat perjalanan     |     Semakin Melayani - KAI Services     |     ";
   Train sniffedTrain = null; // kereta yang dipantau sinyal merahnya
-  string hudVersion = "v15";
+  string hudVersion = "v16";
   int hudLeft = 8;
   int hudTop = 70;
   bool autoCheckOnArrival = true;
@@ -67,8 +67,8 @@ class DinasKaiRule isclass ScenarioBehavior {
   string lastHtml = "";
 
   // Sesuaikan nama file dan ukuran logo di sini
-  string logoLeft = "Logo_PT_KAI_2020.png";
-  string logoRight = "Logo_KAI_Services.png";
+  string logoLeft = "Logo_PT_KAI_2020.tga";
+  string logoRight = "Logo_KAI_Services.tga";
   int logoWidth = 47;
   int logoHeight = 20;
   int logoRightWidth = 64;   // KAI Services punya ruang kosong lebih besar
@@ -781,9 +781,9 @@ class DinasKaiRule isclass ScenarioBehavior {
     return Link("check_" + (string)idx, "[ &nbsp; ] CEKLIS", "#102542");
   }
 
-  // Dua garis oranye mengerucut khas KAI (aksen-orange.png di folder aset)
+  // Dua garis oranye mengerucut khas KAI (aksen-orange.tga di folder aset)
   string Accent(int w, int h) {
-    return "<td width='" + (string)w + "' bgcolor='#102542'><img src='aksen-orange.png' width='" + (string)w + "' height='" + (string)h + "'></td>";
+    return "<td width='" + (string)w + "' bgcolor='#102542'><img src='aksen-orange.tga' width='" + (string)w + "' height='" + (string)h + "'></td>";
   }
 
   string Logo(string file) {
