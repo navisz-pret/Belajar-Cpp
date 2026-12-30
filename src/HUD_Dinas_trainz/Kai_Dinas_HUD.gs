@@ -1,5 +1,5 @@
 // =====================================================================
-// Kai_Dinas_HUD.gs (v13) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
+// Kai_Dinas_HUD.gs (v14) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
 // =====================================================================
 
 include "ScenarioBehavior.gs"
@@ -41,11 +41,10 @@ class DinasKaiRule isclass ScenarioBehavior {
   bool watchedRed = false;
   float watchedDistance = 0.0f;
   string signalInfo = "-";
-  Browser tickerBrowser = null;  // jendela teks berjalan
   int tickerPos = 0;
-  string tickerText = "Anda adalah prioritas kami - KAI     |     Mudik Ceria Penuh Makna - Selamat Berlibur     |     Jaga keselamatan anda saat perjalanan     |     Semakin Melayani - KAI Services     |    Melayani Lebih Cepat, Lebih Baik - KAI     |    ";
+  string tickerText = "Anda adalah prioritas kami - KAI     |     Mudik Ceria Penuh Makna - Selamat Berlibur     |     Jaga keselamatan anda saat perjalanan     |     Semakin Melayani - KAI Services     |     ";
   Train sniffedTrain = null; // kereta yang dipantau sinyal merahnya
-  string hudVersion = "v13";
+  string hudVersion = "v14";
   int hudLeft = 8;
   int hudTop = 70;
   bool autoCheckOnArrival = true;
@@ -803,6 +802,17 @@ class DinasKaiRule isclass ScenarioBehavior {
     return text + " | Sinyal <b>" + signalInfo + "</b>";
   }
 
+  string Footer(int width) {
+    string open = "<table width='" + (string)width + "' cellpadding='3' cellspacing='0'>";
+    string html = open + "<tr height='28' bgcolor='#FFFFFF'>";
+    html = html + "<td width='" + (string)width + "'><font color='#102542'><b><trainz-text id='ticker' text=' '></trainz-text></b></font></td></tr></table>";
+    if (stations.size() > 0 and CountCheckedStations() >= stations.size()) {
+      html = html + open + "<tr bgcolor='#102542'><td><font color='#FFFFFF'><b>Selamat dinas Anda telah selesai, selamat beristirahat. Sampai jumpa lagi</b></font></td></tr></table>";
+    }
+    html = html + open + "<tr><td><font size='2' color='#CBD5E1'>Addon by Navis</font></td></tr></table>";
+    return html;
+  }
+
   // Mode kecil: satu stasiun, tidak menghalangi pandangan
   string BuildCompactHTML() {
     int idx = GetViewIndex();
@@ -825,7 +835,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     html = html + "<table width='380' cellpadding='3' cellspacing='0'>";
     html = html + "<tr bgcolor='#E2E8F0'>";
     html = html + "<td width='220'><font color='#0F172A'>Tiba " + st.actualArrival + " | Brkt " + st.actualDeparture + "</font></td>";
-    html = html + "<td width='160' align='right'>" + CheckLink(idx) + "</td></tr></table></body></html>";
+    html = html + "<td width='160' align='right'>" + CheckLink(idx) + "</td></tr></table>" + Footer(380) + "</body></html>";
     return html;
   }
 
@@ -877,8 +887,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     html = html + SumCell(210, "#FFFFFF", "#B91C1C", (string)taspatViolations);
     html = html + SumCell(210, "#FFFFFF", "#B91C1C", (string)signalViolations) + "</tr></table>";
 
-    if (CountCheckedStations() >= stations.size()) html = html + "<b><font color='#FFFFFF'>Dinas selesai.</font></b>";
-    html = html + "</body></html>";
+    html = html + Footer(620) + "</body></html>";
     return html;
   }
 
@@ -891,6 +900,16 @@ class DinasKaiRule isclass ScenarioBehavior {
     return html;
   }
 
+  // Hanya isi teks yang diganti, halaman tidak dimuat ulang
+  void UpdateTicker() {
+    if (hudBrowser == null or viewMode == 0) return;
+    int shown = 40;
+    if (viewMode == 2) shown = 66;
+    if (tickerPos >= tickerText.size()) tickerPos = 0;
+    string loopText = tickerText + tickerText;
+    hudBrowser.SetTrainzText("ticker", loopText[tickerPos, tickerPos + shown]);
+  }
+
   // Muat ulang hanya bila isi berubah, agar sentuhan tombol tidak hilang
   void UpdateHudView() {
     if (hudBrowser == null or stations.size() == 0) return;
@@ -901,37 +920,8 @@ class DinasKaiRule isclass ScenarioBehavior {
     if (html != lastHtml) {
       lastHtml = html;
       hudBrowser.LoadHTMLString(GetAsset(), html);
+      UpdateTicker();
     }
-  }
-
-  // Teks berjalan: biru tua di atas putih agar kontras
-  void UpdateTicker() {
-    if (tickerBrowser == null) return;
-    int shown = 40;
-    if (viewMode == 2) shown = 66;
-    if (tickerPos >= tickerText.size()) tickerPos = 0;
-    string loopText = tickerText + tickerText;
-    tickerBrowser.SetTrainzText("ticker", loopText[tickerPos, tickerPos + shown]);
-  }
-
-  // Ditempel di bawah HUD; disembunyikan saat HUD diminimize
-  void PlaceTicker(int top, int width) {
-    if (viewMode == 0) {
-      tickerBrowser = null;
-      return;
-    }
-    if (tickerBrowser == null) {
-      tickerBrowser = Constructors.NewBrowser();
-      tickerBrowser.SetCloseEnabled(false);
-      tickerBrowser.SetWindowStyle(Browser.STYLE_NO_FRAME);
-    }
-    tickerBrowser.SetWindowRect(hudLeft, top, hudLeft + width, top + 32);
-
-    string html = "<html><body><table width='" + (string)(width - 20) + "' cellpadding='3' cellspacing='0'><tr bgcolor='#FFFFFF'>";
-    html = html + "<td width='24' bgcolor='#F26522'><font color='#FFFFFF'><b>//</b></font></td>";
-    html = html + "<td><font color='#102542'><b><trainz-text id='ticker' text=' '></trainz-text></b></font></td></tr></table></body></html>";
-    tickerBrowser.LoadHTMLString(GetAsset(), html);
-    UpdateTicker();
   }
 
   void ResizeHud() {
@@ -940,15 +930,14 @@ class DinasKaiRule isclass ScenarioBehavior {
     int height = 50;
     if (viewMode == 1) {
       width = 400;
-      height = 150;
+      height = 225;
     } else if (viewMode == 2) {
       width = 640;
-      height = 235 + stations.size() * 36;
+      height = 310 + stations.size() * 36;
       int maxHeight = Interface.GetDisplayHeight() - hudTop - 60;
       if (height > maxHeight) height = maxHeight;
     }
     hudBrowser.SetWindowRect(hudLeft, hudTop, hudLeft + width, hudTop + height);
-    PlaceTicker(hudTop + height + 2, width);
   }
 
   void HandleBrowserURL(Message msg) {
@@ -992,7 +981,7 @@ class DinasKaiRule isclass ScenarioBehavior {
     while (isDriving and myId == loopId) {
       tickerPos++;
       UpdateTicker();
-      Sleep(0.25f);
+      Sleep(0.15f);
     }
   }
 
