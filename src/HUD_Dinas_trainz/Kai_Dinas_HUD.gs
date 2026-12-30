@@ -1,5 +1,5 @@
 // =====================================================================
-// Kai_Dinas_HUD.gs (v14) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
+// Kai_Dinas_HUD.gs (v15) - HUD Dinas Kereta Universal (Tema Putih + Biru Gelap KAI)
 // =====================================================================
 
 include "ScenarioBehavior.gs"
@@ -44,7 +44,7 @@ class DinasKaiRule isclass ScenarioBehavior {
   int tickerPos = 0;
   string tickerText = "Anda adalah prioritas kami - KAI     |     Mudik Ceria Penuh Makna - Selamat Berlibur     |     Jaga keselamatan anda saat perjalanan     |     Semakin Melayani - KAI Services     |     ";
   Train sniffedTrain = null; // kereta yang dipantau sinyal merahnya
-  string hudVersion = "v14";
+  string hudVersion = "v15";
   int hudLeft = 8;
   int hudTop = 70;
   bool autoCheckOnArrival = true;
@@ -903,8 +903,8 @@ class DinasKaiRule isclass ScenarioBehavior {
   // Hanya isi teks yang diganti, halaman tidak dimuat ulang
   void UpdateTicker() {
     if (hudBrowser == null or viewMode == 0) return;
-    int shown = 40;
-    if (viewMode == 2) shown = 66;
+    int shown = 52;
+    if (viewMode == 2) shown = 88;
     if (tickerPos >= tickerText.size()) tickerPos = 0;
     string loopText = tickerText + tickerText;
     hudBrowser.SetTrainzText("ticker", loopText[tickerPos, tickerPos + shown]);
